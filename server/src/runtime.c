@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -164,6 +165,28 @@ static void *tx_worker(void *arg) {
 }
 
 // ---------------------------------------------------------------------------
+// Thread Affinity
+// ---------------------------------------------------------------------------
+
+static bool pin_thread(pthread_t thread, int cpu, const char *role) {
+    if (cpu < 0 || cpu >= CPU_SETSIZE) {
+        fprintf(stderr, "Invalid CPU %d for %s thread\n", cpu, role);
+        return false;
+    }
+
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+
+    int rc = pthread_setaffinity_np(thread, sizeof(set), &set);
+    if (rc != 0) {
+        fprintf(stderr, "Failed to pin %s thread to CPU %d: %s\n", role, cpu, strerror(rc));
+        return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Runtime Lifecycle
 // ---------------------------------------------------------------------------
 
@@ -203,12 +226,21 @@ static bool runtime_init(struct ob_runtime *rt, const struct ob_config *cfg) {
     }
     rt->mailbox_ready = true;
 
+    if (cfg->pin_cpus && !pin_thread(pthread_self(), cfg->game_cpu, "game")) {
+        return false;
+    }
+
     int rc = pthread_create(&rt->tx_thread, NULL, tx_worker, rt);
     if (rc != 0) {
         fprintf(stderr, "pthread_create: %s\n", strerror(rc));
         return false;
     }
     rt->tx_started = true;
+
+    (void)pthread_setname_np(rt->tx_thread, "tx");
+    if (cfg->pin_cpus && !pin_thread(rt->tx_thread, cfg->tx_cpu, "tx")) {
+        return false;
+    }
     return true;
 }
 

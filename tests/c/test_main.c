@@ -7,6 +7,7 @@ int ob_test_count = 0;
 
 int main(void) {
     printf("Running Overbug C unit tests...\n");
+    ob_run_config_tests();
     ob_run_world_tests();
     ob_run_order_tests();
     ob_run_station_tests();
