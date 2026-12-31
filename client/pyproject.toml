@@ -9,6 +9,7 @@ dependencies = [
 
 [project.scripts]
 overbug-controller = "overbug_client.controller.app:main"
+overbug-display = "overbug_client.display.app:main"
 
 [dependency-groups]
 dev = [
