@@ -46,7 +46,7 @@ C_FORMAT_FILES := $(wildcard include/overbug/*.h server/include/overbug/*.h serv
 KDIR ?=
 KDIR_ABS := $(if $(KDIR),$(abspath $(KDIR)))
 
-.PHONY: all build test test-c test-san test-py format check check-c check-py driver install-hooks clean
+.PHONY: all build test test-c test-san test-py format check check-c check-py driver kernel install-hooks clean
 
 all: build
 
@@ -119,6 +119,9 @@ check-py:
 
 driver:
 	$(MAKE) -C driver modules KDIR="$(KDIR_ABS)" $(if $(ARCH),ARCH="$(ARCH)") $(if $(CROSS_COMPILE),CROSS_COMPILE="$(CROSS_COMPILE)")
+
+kernel:
+	$(MAKE) -C kernel build KDIR="$(KDIR_ABS)" $(if $(ARCH),ARCH="$(ARCH)") $(if $(CROSS_COMPILE),CROSS_COMPILE="$(CROSS_COMPILE)")
 
 install-hooks:
 	git config core.hooksPath .githooks
