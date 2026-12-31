@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! make check; then
+    echo "" >&2
+    echo "pre-commit: formatting or lint check failed. Run 'make format' and fix lint errors before committing." >&2
+    exit 1
+fi
