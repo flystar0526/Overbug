@@ -10,6 +10,7 @@ int main(void) {
     ob_run_world_tests();
     ob_run_serializer_tests();
     ob_run_mailbox_tests();
+    ob_run_reader_device_tests();
     printf("Result: %d tests, %d failures\n", ob_test_count, ob_test_failures);
     return ob_test_failures == 0 ? 0 : 1;
 }
