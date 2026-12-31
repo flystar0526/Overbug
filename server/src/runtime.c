@@ -258,7 +258,12 @@ static bool run_game_loop(struct ob_runtime *rt) {
         }
 
         if ((fds[OB_POLL_INPUT].revents & POLLIN) != 0) {
-            if (!ob_udp_drain_inputs(rt->input_fd, rt->cfg->players, &inputs)) {
+            uint64_t now_ns = 0;
+            if (!read_monotonic_ns(&now_ns)) {
+                return false;
+            }
+            if (!ob_udp_drain_inputs(rt->input_fd, rt->cfg->players, &inputs,
+                                     now_ns / OB_NS_PER_MS)) {
                 return false;
             }
         }
@@ -270,6 +275,13 @@ static bool run_game_loop(struct ob_runtime *rt) {
             if (expirations == 0) {
                 continue;
             }
+
+            uint64_t now_ns = 0;
+            if (!read_monotonic_ns(&now_ns)) {
+                return false;
+            }
+            ob_input_expire_stale(&inputs, rt->cfg->players, now_ns / OB_NS_PER_MS,
+                                  OB_INPUT_WATCHDOG_MS);
             ob_input_sync_to_game(&inputs, &game);
 
             int actors[OB_MAX_PLAYERS];
