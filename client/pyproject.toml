@@ -12,6 +12,7 @@ overbug-controller = "overbug_client.controller.app:main"
 
 [dependency-groups]
 dev = [
+    "mypy>=2.5.0",
     "pytest>=8.0.0",
     "ruff>=0.9.0",
 ]
@@ -28,10 +29,30 @@ line-length = 100
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "C901", "PLR0912", "PLR0915"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"**/test_*.py" = ["C901", "PLR0915"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["overbug_client"]
+
+[tool.mypy]
+python_version = "3.10"
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["overbug_client.*"]
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["pygame", "pygame.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["../tests/python"]
