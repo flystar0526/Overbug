@@ -1,0 +1,3 @@
+obj-m := overbug_buttons.o
+overbug_buttons-y := driver.o
+ccflags-y += -I$(src)/../include

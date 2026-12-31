@@ -43,7 +43,10 @@ DEPS := $(SERVER_LIB_OBJS:.o=.d) $(SERVER_MAIN_OBJ:.o=.d) \
 C_FORMAT_FILES := $(wildcard include/overbug/*.h server/include/overbug/*.h server/src/*.c \
 	tests/c/*.h tests/c/*.c reader/include/*.h reader/src/*.c driver/*.c)
 
-.PHONY: all build test test-c test-san test-py format check check-c check-py install-hooks clean
+KDIR ?=
+KDIR_ABS := $(if $(KDIR),$(abspath $(KDIR)))
+
+.PHONY: all build test test-c test-san test-py format check check-c check-py driver install-hooks clean
 
 all: build
 
@@ -113,6 +116,9 @@ check-py:
 	$(UV_RUN) ruff check --config client/pyproject.toml client tests/python
 	$(UV_RUN) ruff format --config client/pyproject.toml --check client tests/python
 	$(UV_RUN) mypy --config-file client/pyproject.toml client/src tests/python
+
+driver:
+	$(MAKE) -C driver modules KDIR="$(KDIR_ABS)" $(if $(ARCH),ARCH="$(ARCH)") $(if $(CROSS_COMPILE),CROSS_COMPILE="$(CROSS_COMPILE)")
 
 install-hooks:
 	git config core.hooksPath .githooks
