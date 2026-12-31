@@ -93,6 +93,30 @@ static void test_opposite_keys_produce_zero_movement(void) {
     OB_ASSERT_NEAR(start_y, game.players[0].y, 0.001f);
 }
 
+static void test_nearest_station_respects_distance_threshold_and_closeness(void) {
+    struct ob_game game;
+    ob_game_init(&game, 1);
+
+    /* Center of the floor is well outside OB_INTERACT_DISTANCE of every station. */
+    OB_ASSERT(ob_world_nearest_station(&game, 560.0f, 370.0f, OB_INTERACT_DISTANCE) == NULL);
+
+    /* Exactly at OB_INTERACT_DISTANCE from welder_1 top edge (y=542) does not qualify. */
+    OB_ASSERT(ob_world_nearest_station(&game, 370.0f, 542.0f - OB_INTERACT_DISTANCE,
+                                       OB_INTERACT_DISTANCE) == NULL);
+
+    /* Just inside threshold picks welder_1. */
+    struct ob_station *near_welder =
+        ob_world_nearest_station(&game, 370.0f, 514.0f, OB_INTERACT_DISTANCE);
+    OB_ASSERT(near_welder != NULL);
+    OB_ASSERT_EQ_STR("welder_1", near_welder->id);
+
+    /* Between bin_resistor (y=160..222) and bin_capacitor (y=246..308), closer bin wins. */
+    struct ob_station *closer_cap =
+        ob_world_nearest_station(&game, 200.0f, 240.0f, OB_INTERACT_DISTANCE);
+    OB_ASSERT(closer_cap != NULL);
+    OB_ASSERT_EQ_STR("bin_capacitor", closer_cap->id);
+}
+
 // ---------------------------------------------------------------------------
 // Test Suite Entrypoint
 // ---------------------------------------------------------------------------
@@ -102,4 +126,5 @@ void ob_run_world_tests(void) {
     OB_RUN_TEST(test_player_movement_clamps_to_floor_bounds);
     OB_RUN_TEST(test_player_cannot_walk_through_station);
     OB_RUN_TEST(test_opposite_keys_produce_zero_movement);
+    OB_RUN_TEST(test_nearest_station_respects_distance_threshold_and_closeness);
 }
