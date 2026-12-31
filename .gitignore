@@ -16,3 +16,24 @@ Thumbs.db
 
 # Logs
 *.log
+
+# C / kernel build outputs
+build/
+*.o
+*.d
+*.ko
+*.mod
+*.mod.c
+*.order
+*.symvers
+.tmp_versions/
+
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
