@@ -3,6 +3,11 @@ from types import SimpleNamespace
 import pygame
 import pytest
 
+from overbug_client.controller.app import (
+    ControllerConfig,
+    dispatch_pygame_event,
+    parse_args,
+)
 from overbug_client.controller.keymap import (
     CONTROL_HINT,
     PLAYER_KEYMAPS,
@@ -12,7 +17,7 @@ from overbug_client.controller.keymap import (
     format_player_status,
 )
 from overbug_client.controller.state import ControllerState
-from overbug_client.protocol import ButtonMask
+from overbug_client.protocol import DEFAULT_INPUT_PORT, ButtonMask
 
 # ---------------------------------------------------------------------------
 # Test Helpers
@@ -221,3 +226,85 @@ def test_controller_state_validates_player_ids_and_key_map():
         ControllerState((5,), lambda _: None, {})
     with pytest.raises(ValueError):
         ControllerState((1,), lambda _: None, build_key_map((1, 2), keys))
+
+
+# ---------------------------------------------------------------------------
+# CLI Validation & Event Dispatch Tests
+# ---------------------------------------------------------------------------
+
+
+def test_parse_args_defaults_and_custom_values():
+    default_cfg = parse_args(["--server", "127.0.0.1"])
+    assert default_cfg == ControllerConfig(
+        server="127.0.0.1",
+        port=DEFAULT_INPUT_PORT,
+        hz=60,
+        players=(1, 2, 3, 4),
+    )
+
+    custom_cfg = parse_args(
+        ["--server", " 10.0.0.5 ", "--port", "18000", "--hz", "120", "--players", "4, 2, 2"]
+    )
+    assert custom_cfg == ControllerConfig(
+        server="10.0.0.5",
+        port=18000,
+        hz=120,
+        players=(2, 4),
+    )
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["--server", ""],
+        ["--server", "   "],
+        ["--server", "127.0.0.1 extra"],
+        ["--server", "127.0.0.1", "--port", "0"],
+        ["--server", "127.0.0.1", "--port", "-1"],
+        ["--server", "127.0.0.1", "--port", "65536"],
+        ["--server", "127.0.0.1", "--hz", "0"],
+        ["--server", "127.0.0.1", "--hz", "-10"],
+        ["--server", "127.0.0.1", "--hz", "1001"],
+        ["--server", "127.0.0.1", "--players", ""],
+        ["--server", "127.0.0.1", "--players", "0"],
+        ["--server", "127.0.0.1", "--players", "5"],
+        ["--server", "127.0.0.1", "--players", "1,5"],
+        ["--server", "127.0.0.1", "--players", "1,,2"],
+        ["--server", "127.0.0.1", "--players", "abc"],
+    ],
+)
+def test_parse_args_rejects_invalid_cli_arguments(argv):
+    with pytest.raises(SystemExit):
+        parse_args(argv)
+
+
+def test_dispatch_pygame_event_routes_input_focus_and_exit_events():
+    state, sent, keys = _make_controller((1,))
+    live_pressed: dict[int, bool] = {keys.K_d: True, keys.K_LSHIFT: True}
+    fake_pygame = SimpleNamespace(
+        QUIT=1,
+        KEYDOWN=2,
+        KEYUP=3,
+        WINDOWFOCUSLOST=4,
+        WINDOWFOCUSGAINED=5,
+        K_ESCAPE=keys.K_ESCAPE,
+        key=SimpleNamespace(get_pressed=lambda: live_pressed),
+    )
+
+    assert dispatch_pygame_event(SimpleNamespace(type=2, key=keys.K_w), state, fake_pygame) is True
+    assert dispatch_pygame_event(SimpleNamespace(type=4), state, fake_pygame) is True
+    assert dispatch_pygame_event(SimpleNamespace(type=5), state, fake_pygame) is True
+    assert dispatch_pygame_event(SimpleNamespace(type=3, key=keys.K_d), state, fake_pygame) is True
+    assert (
+        dispatch_pygame_event(SimpleNamespace(type=2, key=keys.K_ESCAPE), state, fake_pygame)
+        is False
+    )
+    assert dispatch_pygame_event(SimpleNamespace(type=1), state, fake_pygame) is False
+
+    assert sent == [
+        b"OBIN\x01\x01",  # W pressed
+        b"OBIN\x01\x00",  # focus lost
+        b"OBIN\x01\x28",  # focus gained (D + Left Shift)
+        b"OBIN\x01\x20",  # D released
+    ]
