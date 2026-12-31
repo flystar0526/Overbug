@@ -8,8 +8,16 @@
 
 #include "overbug/input.h"
 
+// ---------------------------------------------------------------------------
+// Socket Setup
+// ---------------------------------------------------------------------------
+
 int ob_udp_open_input(int port);
 int ob_udp_open_output(const char *host, int port, struct sockaddr_in *out_addr);
+
+// ---------------------------------------------------------------------------
+// Packet I/O
+// ---------------------------------------------------------------------------
 
 bool ob_udp_decode_obin(const uint8_t *buf, size_t len, int players_count, uint8_t *out_player_id,
                         uint8_t *out_button_mask);

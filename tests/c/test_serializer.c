@@ -2,6 +2,10 @@
 #include "overbug/serializer.h"
 #include "test_runner.h"
 
+// ---------------------------------------------------------------------------
+// OBST Serialization Tests
+// ---------------------------------------------------------------------------
+
 static void test_serializer_emits_self_describing_obst_with_tick_id(void) {
     struct ob_game game;
     ob_game_init(&game, 2);
@@ -40,6 +44,10 @@ static void test_serializer_fails_explicitly_on_small_buffer(void) {
     OB_ASSERT(!ob_serialize_obst(&game, 1U, NULL, 1024U, &len));
     OB_ASSERT(!ob_serialize_obst(&game, 1U, tiny, 0U, &len));
 }
+
+// ---------------------------------------------------------------------------
+// Test Suite Entrypoint
+// ---------------------------------------------------------------------------
 
 void ob_run_serializer_tests(void) {
     OB_RUN_TEST(test_serializer_emits_self_describing_obst_with_tick_id);

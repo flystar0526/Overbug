@@ -6,6 +6,10 @@
 
 #include "overbug/world.h"
 
+// ---------------------------------------------------------------------------
+// JSON buffer writer
+// ---------------------------------------------------------------------------
+
 struct ob_json_writer {
     char *buf;
     size_t cap;
@@ -36,6 +40,22 @@ static void writer_append(struct ob_json_writer *w, const char *fmt, ...) {
     w->len += (size_t)written;
 }
 
+// ---------------------------------------------------------------------------
+// Station progress helpers
+// ---------------------------------------------------------------------------
+
+static float timer_progress(int remaining_ms, int total_ms) {
+    return ob_world_clampf(1.0f - (float)remaining_ms / (float)total_ms, 0.0f, 1.0f);
+}
+
+static bool board_is_inspectable(enum ob_board_state state) {
+    return state == OB_BOARD_RAW || state == OB_BOARD_SOLDERING || state == OB_BOARD_READY_TO_TEST;
+}
+
+// ---------------------------------------------------------------------------
+// Entity serializers
+// ---------------------------------------------------------------------------
+
 static void write_board(struct ob_json_writer *w, const struct ob_board *board) {
     writer_append(w,
                   "{\"kind\":\"board\",\"board_id\":%d,\"state\":\"%s\","
@@ -60,14 +80,6 @@ static void write_item(struct ob_json_writer *w, const struct ob_item *item) {
         write_board(w, &item->data.board);
         break;
     }
-}
-
-static float timer_progress(int remaining_ms, int total_ms) {
-    return ob_world_clampf(1.0f - (float)remaining_ms / (float)total_ms, 0.0f, 1.0f);
-}
-
-static bool board_is_inspectable(enum ob_board_state state) {
-    return state == OB_BOARD_RAW || state == OB_BOARD_SOLDERING || state == OB_BOARD_READY_TO_TEST;
 }
 
 static void write_station(struct ob_json_writer *w, const struct ob_station *station) {
@@ -142,6 +154,10 @@ static void write_order(struct ob_json_writer *w, const struct ob_order *order) 
     writer_append(w, "{\"id\":%d,\"req\":[%d,%d,%d],\"locked_board_id\":%d}", order->id,
                   order->req[0], order->req[1], order->req[2], order->locked_board_id);
 }
+
+// ---------------------------------------------------------------------------
+// Public snapshot serializer
+// ---------------------------------------------------------------------------
 
 bool ob_serialize_obst(const struct ob_game *game, uint64_t tick_id, char *buf, size_t cap,
                        size_t *out_len) {

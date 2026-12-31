@@ -6,6 +6,10 @@
 
 #include "overbug/protocol.h"
 
+// ---------------------------------------------------------------------------
+// Simulation constants
+// ---------------------------------------------------------------------------
+
 #define OB_WORLD_WIDTH 1280.0f
 #define OB_WORLD_HEIGHT 720.0f
 #define OB_FLOOR_X 70.0f
@@ -19,7 +23,6 @@
 #define OB_PLAYER_RADIUS 18.0f
 #define OB_PLAYER_SPEED 185.0f
 #define OB_MOVE_STEP_SECONDS (1.0f / 60.0f)
-#define OB_INTERACT_DISTANCE 54.0f
 
 #define OB_STEP_MS 50
 #define OB_ROUND_MS 180000
@@ -27,8 +30,10 @@
 #define OB_INSPECTION_MS 4000
 
 #define OB_STAMINA_MAX_MS 2000
-#define OB_STAMINA_RECOVER_MS 600
-#define OB_DASH_SPEED_MULT 1.8f
+
+// ---------------------------------------------------------------------------
+// Domain enumerations
+// ---------------------------------------------------------------------------
 
 enum ob_component {
     OB_COMP_RESISTOR = 0,
@@ -60,6 +65,10 @@ enum ob_station_type {
     OB_STATION_SHIPPING,
     OB_STATION_TRASH,
 };
+
+// ---------------------------------------------------------------------------
+// Game state types
+// ---------------------------------------------------------------------------
 
 struct ob_rect {
     float x;
@@ -133,7 +142,6 @@ struct ob_game {
     int station_count;
     struct ob_order orders[OB_ORDER_COUNT];
     int order_count;
-    uint32_t rng_state;
     int next_order_id;
     int next_board_id;
     int round_id;
@@ -142,15 +150,16 @@ struct ob_game {
     int recycled;
     int remaining_ms;
     bool game_over;
-    bool restart_armed[OB_MAX_PLAYERS];
 };
+
+// ---------------------------------------------------------------------------
+// Type name and item helpers
+// ---------------------------------------------------------------------------
 
 const char *ob_component_name(enum ob_component component);
 const char *ob_board_state_name(enum ob_board_state state);
 const char *ob_station_type_name(enum ob_station_type type);
 
 struct ob_item ob_item_none(void);
-struct ob_item ob_item_material(enum ob_component component);
-struct ob_item ob_item_board(struct ob_board board);
 
 #endif /* OVERBUG_SERVER_TYPES_H */

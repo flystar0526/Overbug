@@ -6,6 +6,10 @@
 
 #include "overbug/buttons.h"
 
+// ---------------------------------------------------------------------------
+// Protocol Constants
+// ---------------------------------------------------------------------------
+
 #define OB_OBIN_MAGIC "OBIN"
 #define OB_OBIN_MAGIC_LEN 4U
 #define OB_OBIN_PACKET_SIZE 6U
@@ -17,6 +21,10 @@
 #define OB_DEFAULT_DISPLAY_HOST "127.0.0.1"
 
 #define OB_OBST_MAX_BYTES 32768U
+
+// ---------------------------------------------------------------------------
+// Packet Definitions
+// ---------------------------------------------------------------------------
 
 /*
  * Fixed 6-byte binary UDP input packet sent from controllers to the server.

@@ -18,6 +18,10 @@
 #include "overbug/serializer.h"
 #include "overbug/udp.h"
 
+// ---------------------------------------------------------------------------
+// Constants & Types
+// ---------------------------------------------------------------------------
+
 #define OB_NS_PER_MS 1000000ULL
 #define OB_NS_PER_SEC 1000000000ULL
 #define OB_STEP_NS ((uint64_t)OB_STEP_MS * OB_NS_PER_MS)
@@ -40,6 +44,10 @@ struct ob_runtime {
     bool tx_started;
 };
 
+// ---------------------------------------------------------------------------
+// Signal Handling
+// ---------------------------------------------------------------------------
+
 static volatile sig_atomic_t g_stop_requested = 0;
 
 static void handle_stop_signal(int signum) {
@@ -59,6 +67,10 @@ static bool install_signal_handlers(void) {
     }
     return true;
 }
+
+// ---------------------------------------------------------------------------
+// Monotonic Clock & Step Timer
+// ---------------------------------------------------------------------------
 
 static bool read_monotonic_ns(uint64_t *out_ns) {
     struct timespec ts;
@@ -116,6 +128,10 @@ static bool drain_timer(int timer_fd, uint64_t *out_expirations) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// State Transmission Worker
+// ---------------------------------------------------------------------------
+
 static void *tx_worker(void *arg) {
     struct ob_runtime *rt = (struct ob_runtime *)arg;
     struct ob_game snapshot;
@@ -134,31 +150,9 @@ static void *tx_worker(void *arg) {
     return NULL;
 }
 
-static void runtime_cleanup(struct ob_runtime *rt) {
-    if (rt->mailbox_ready) {
-        ob_mailbox_close(&rt->mailbox);
-    }
-    if (rt->tx_started) {
-        (void)pthread_join(rt->tx_thread, NULL);
-        rt->tx_started = false;
-    }
-    if (rt->mailbox_ready) {
-        ob_mailbox_destroy(&rt->mailbox);
-        rt->mailbox_ready = false;
-    }
-    if (rt->timer_fd >= 0) {
-        close(rt->timer_fd);
-        rt->timer_fd = -1;
-    }
-    if (rt->input_fd >= 0) {
-        close(rt->input_fd);
-        rt->input_fd = -1;
-    }
-    if (rt->output_fd >= 0) {
-        close(rt->output_fd);
-        rt->output_fd = -1;
-    }
-}
+// ---------------------------------------------------------------------------
+// Runtime Lifecycle
+// ---------------------------------------------------------------------------
 
 static bool runtime_init(struct ob_runtime *rt, const struct ob_config *cfg) {
     memset(rt, 0, sizeof(*rt));
@@ -204,6 +198,36 @@ static bool runtime_init(struct ob_runtime *rt, const struct ob_config *cfg) {
     rt->tx_started = true;
     return true;
 }
+
+static void runtime_cleanup(struct ob_runtime *rt) {
+    if (rt->mailbox_ready) {
+        ob_mailbox_close(&rt->mailbox);
+    }
+    if (rt->tx_started) {
+        (void)pthread_join(rt->tx_thread, NULL);
+        rt->tx_started = false;
+    }
+    if (rt->mailbox_ready) {
+        ob_mailbox_destroy(&rt->mailbox);
+        rt->mailbox_ready = false;
+    }
+    if (rt->timer_fd >= 0) {
+        close(rt->timer_fd);
+        rt->timer_fd = -1;
+    }
+    if (rt->input_fd >= 0) {
+        close(rt->input_fd);
+        rt->input_fd = -1;
+    }
+    if (rt->output_fd >= 0) {
+        close(rt->output_fd);
+        rt->output_fd = -1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Main Loop
+// ---------------------------------------------------------------------------
 
 static bool run_game_loop(struct ob_runtime *rt) {
     struct ob_game game;
@@ -254,6 +278,10 @@ static bool run_game_loop(struct ob_runtime *rt) {
     }
     return true;
 }
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
 
 int ob_runtime_run(const struct ob_config *cfg) {
     struct ob_runtime rt;

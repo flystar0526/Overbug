@@ -4,6 +4,10 @@
 
 #include "overbug/world.h"
 
+// ---------------------------------------------------------------------------
+// Movement helpers
+// ---------------------------------------------------------------------------
+
 void ob_player_compute_direction(uint8_t mask, float *dx, float *dy) {
     float x = 0.0f;
     float y = 0.0f;
@@ -49,6 +53,10 @@ void ob_player_move_step(const struct ob_game *game, struct ob_player *player, f
     player->x = next_x;
     player->y = next_y;
 }
+
+// ---------------------------------------------------------------------------
+// Simulation update
+// ---------------------------------------------------------------------------
 
 void ob_player_update(struct ob_game *game, struct ob_player *player, int step_ms) {
     float dt = (float)step_ms / 1000.0f;

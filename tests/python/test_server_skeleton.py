@@ -9,8 +9,17 @@ import pytest
 
 from overbug_client.protocol import ButtonMask, GameSnapshot, pack_obin, parse_obst
 
+# ---------------------------------------------------------------------------
+# Test Configuration
+# ---------------------------------------------------------------------------
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVER_BIN = Path(os.environ.get("OVERBUG_SERVER_BIN", REPO_ROOT / "build" / "overbug-server"))
+
+
+# ---------------------------------------------------------------------------
+# UDP & Snapshot Helpers
+# ---------------------------------------------------------------------------
 
 
 def _reserve_udp_port() -> int:
@@ -52,6 +61,11 @@ def _recv_latest_snapshot(
     raise AssertionError(f"Did not receive OBST with tick_id >= {min_tick} within {timeout}s")
 
 
+# ---------------------------------------------------------------------------
+# Server Lifecycle Fixtures
+# ---------------------------------------------------------------------------
+
+
 @pytest.fixture
 def live_server():
     if not SERVER_BIN.exists():
@@ -66,7 +80,7 @@ def live_server():
         [
             str(SERVER_BIN),
             "--players",
-            "2",
+            "3",
             "--input-port",
             str(input_port),
             "--display-host",
@@ -93,11 +107,16 @@ def live_server():
                 proc.wait(timeout=2.0)
 
 
+# ---------------------------------------------------------------------------
+# Live Server Integration Tests
+# ---------------------------------------------------------------------------
+
+
 def test_server_emits_self_describing_obst_and_moves_player(live_server):
     _, input_sock, input_addr, display_sock = live_server
 
     initial = _recv_latest_snapshot(display_sock, min_tick=1)
-    assert initial.players_count == 2
+    assert initial.players_count == 3
     assert initial.world.width == 1280.0
     assert initial.world.height == 720.0
     assert len(initial.stations) == 16
@@ -128,16 +147,21 @@ def test_server_emits_self_describing_obst_and_moves_player(live_server):
     )
 
 
-def test_server_blocks_player_at_station_boundary(live_server):
+def test_server_clamps_floor_bounds_and_station_collision(live_server):
     _, input_sock, input_addr, display_sock = live_server
 
     initial = _recv_latest_snapshot(display_sock, min_tick=1)
-    # Player 1 spawns at (560, 370), directly above welder_2 (x=474..606, y=542..610).
+    # Player 1 spawns at (560, 370) directly above welder_2 (y=542).
+    # Player 3 spawns at (500, 370) with a clear corridor up to the top floor wall (y=96).
     welder_2 = next(st for st in initial.stations if st.id == "welder_2")
 
     input_sock.sendto(pack_obin(1, ButtonMask.DOWN), input_addr)
-    blocked = _recv_latest_snapshot(display_sock, min_tick=initial.tick_id + 22, timeout=3.0)
+    input_sock.sendto(pack_obin(3, ButtonMask.UP), input_addr)
+    blocked = _recv_latest_snapshot(display_sock, min_tick=initial.tick_id + 32, timeout=3.5)
 
     assert blocked.players[0].y > initial.players[0].y + 120.0
     assert blocked.players[0].y <= welder_2.y - 18.0 + 0.2
+    assert abs(blocked.players[2].y - (initial.world.floor.y + 18.0)) < 0.2
+
     input_sock.sendto(pack_obin(1, ButtonMask.NONE), input_addr)
+    input_sock.sendto(pack_obin(3, ButtonMask.NONE), input_addr)

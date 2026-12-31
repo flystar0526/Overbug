@@ -8,6 +8,10 @@
 
 #include "overbug/protocol.h"
 
+// ---------------------------------------------------------------------------
+// Internal Helpers
+// ---------------------------------------------------------------------------
+
 static bool parse_int_range(const char *text, int low, int high, const char *flag, int *out_value) {
     if (text == NULL || *text == '\0') {
         fprintf(stderr, "Invalid %s: empty value\n", flag);
@@ -31,6 +35,10 @@ static void print_usage(const char *program) {
            "          [--display-host %s] [--display-port %d]\n",
            program, OB_DEFAULT_INPUT_PORT, OB_DEFAULT_DISPLAY_HOST, OB_DEFAULT_DISPLAY_PORT);
 }
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
 
 void ob_config_defaults(struct ob_config *cfg) {
     cfg->players = OB_MAX_PLAYERS;

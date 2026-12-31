@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from enum import IntFlag
 from typing import Any
 
+# ---------------------------------------------------------------------------
+# Protocol Constants
+# ---------------------------------------------------------------------------
+
 OBIN_MAGIC = b"OBIN"
 OBIN_PACKET_SIZE = 6
 MAX_PLAYERS = 4
@@ -20,6 +24,11 @@ VALID_BOARD_STATES = frozenset({"raw", "soldering", "ready_to_test", "passed", "
 VALID_STATION_TYPES = frozenset(
     {"material_bin", "intake", "table", "welder", "verifier", "shipping", "trash"}
 )
+
+
+# ---------------------------------------------------------------------------
+# Errors & Input Bitmasks
+# ---------------------------------------------------------------------------
 
 
 class ProtocolError(ValueError):
@@ -37,6 +46,11 @@ class ButtonMask(IntFlag):
     ACTION = 0x10
     SOLDER = 0x20
     VALID_MASK = 0x3F
+
+
+# ---------------------------------------------------------------------------
+# Snapshot Data Models
+# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -120,6 +134,11 @@ class GameSnapshot:
     orders: tuple[OrderState, ...]
 
 
+# ---------------------------------------------------------------------------
+# OBIN Packet Encoder
+# ---------------------------------------------------------------------------
+
+
 def pack_obin(player_id: int, buttons: ButtonMask | int) -> bytes:
     """Encodes a single player's 6-bit button mask into a 6-byte OBIN UDP packet."""
     if isinstance(player_id, bool) or not isinstance(player_id, int):
@@ -134,6 +153,11 @@ def pack_obin(player_id: int, buttons: ButtonMask | int) -> bytes:
         raise ProtocolError(f"button_mask outside valid 6-bit range: {mask:#x}")
 
     return OBIN_MAGIC + bytes((player_id, mask))
+
+
+# ---------------------------------------------------------------------------
+# JSON Validation Helpers
+# ---------------------------------------------------------------------------
 
 
 def _require_dict(obj: Any, label: str) -> dict[str, Any]:
@@ -176,11 +200,22 @@ def _require_str(obj: dict[str, Any], key: str) -> str:
     return val
 
 
+def _require_key(obj: dict[str, Any], key: str, label: str) -> Any:
+    if key not in obj:
+        raise ProtocolError(f"Missing required field '{key}' in {label}")
+    return obj[key]
+
+
 def _parse_int_triple(obj: dict[str, Any], key: str) -> tuple[int, int, int]:
     raw = _require_list(obj.get(key), key)
     if len(raw) != 3 or any(isinstance(v, bool) or not isinstance(v, int) for v in raw):
         raise ProtocolError(f"Expected 3-integer list for '{key}'")
     return (raw[0], raw[1], raw[2])
+
+
+# ---------------------------------------------------------------------------
+# OBST Entity Decoders
+# ---------------------------------------------------------------------------
 
 
 def _parse_item(raw: Any, label: str) -> ItemState | None:
@@ -239,15 +274,21 @@ def _parse_station(raw: Any) -> StationState:
         if component not in VALID_COMPONENTS:
             raise ProtocolError(f"Unknown material_bin component: {component!r}")
     elif station_type == "table":
-        item = _parse_item(data.get("item"), f"station[{station_id}].item")
+        item = _parse_item(
+            _require_key(data, "item", f"station[{station_id}]"),
+            f"station[{station_id}].item",
+        )
     elif station_type == "welder":
-        parsed_board = _parse_item(data.get("board"), f"station[{station_id}].board")
+        parsed_board = _parse_item(
+            _require_key(data, "board", f"station[{station_id}]"),
+            f"station[{station_id}].board",
+        )
         if parsed_board is not None and not isinstance(parsed_board, BoardItem):
             raise ProtocolError(f"Welder '{station_id}' board must be a board item")
         board = parsed_board
 
         parsed_mat = _parse_item(
-            data.get("pending_material"),
+            _require_key(data, "pending_material", f"station[{station_id}]"),
             f"station[{station_id}].pending_material",
         )
         if parsed_mat is not None and not isinstance(parsed_mat, MaterialItem):
@@ -255,7 +296,10 @@ def _parse_station(raw: Any) -> StationState:
         pending_material = parsed_mat
         progress = _require_float(data, "progress")
     elif station_type == "verifier":
-        parsed_item = _parse_item(data.get("item"), f"station[{station_id}].item")
+        parsed_item = _parse_item(
+            _require_key(data, "item", f"station[{station_id}]"),
+            f"station[{station_id}].item",
+        )
         if parsed_item is not None and not isinstance(parsed_item, BoardItem):
             raise ProtocolError(f"Verifier '{station_id}' item must be a board item")
         item = parsed_item
@@ -286,7 +330,7 @@ def _parse_player(raw: Any) -> PlayerState:
         stamina_max_ms=_require_int(data, "stamina_max_ms"),
         dashing=_require_bool(data, "dashing"),
         exhausted=_require_bool(data, "exhausted"),
-        held=_parse_item(data.get("held"), "player.held"),
+        held=_parse_item(_require_key(data, "held", "player"), "player.held"),
     )
 
 
@@ -297,6 +341,11 @@ def _parse_order(raw: Any) -> OrderState:
         req=_parse_int_triple(data, "req"),
         locked_board_id=_require_int(data, "locked_board_id"),
     )
+
+
+# ---------------------------------------------------------------------------
+# OBST Snapshot Decoder
+# ---------------------------------------------------------------------------
 
 
 def parse_obst(payload: bytes | str) -> GameSnapshot:
@@ -315,10 +364,16 @@ def parse_obst(payload: bytes | str) -> GameSnapshot:
     players = tuple(_parse_player(p) for p in _require_list(data.get("players"), "players"))
     orders = tuple(_parse_order(o) for o in _require_list(data.get("orders"), "orders"))
 
+    players_count = _require_int(data, "players_count")
+    if players_count != len(players):
+        raise ProtocolError(
+            f"players_count ({players_count}) does not match players length ({len(players)})"
+        )
+
     return GameSnapshot(
         tick_id=_require_int(data, "tick_id"),
         round_id=_require_int(data, "round_id"),
-        players_count=_require_int(data, "players_count"),
+        players_count=players_count,
         remaining_ms=_require_int(data, "remaining_ms"),
         score=_require_int(data, "score"),
         completed=_require_int(data, "completed"),

@@ -5,8 +5,16 @@
 #include "overbug/player.h"
 #include "overbug/world.h"
 
+// ---------------------------------------------------------------------------
+// Spawn configuration
+// ---------------------------------------------------------------------------
+
 static const float k_spawn_x[OB_MAX_PLAYERS] = {560.0f, 620.0f, 500.0f, 680.0f};
 static const float k_spawn_y = 370.0f;
+
+// ---------------------------------------------------------------------------
+// Game lifecycle
+// ---------------------------------------------------------------------------
 
 void ob_game_init(struct ob_game *game, int players_count) {
     if (players_count < 1) {
@@ -21,7 +29,6 @@ void ob_game_init(struct ob_game *game, int players_count) {
     game->next_order_id = 1;
     game->next_board_id = 1;
     game->remaining_ms = OB_ROUND_MS;
-    game->rng_state = 0x5EED0001U;
 
     for (int i = 0; i < OB_MAX_PLAYERS; ++i) {
         game->players[i].id = i + 1;

@@ -11,6 +11,10 @@ from overbug_client.protocol import (
     parse_obst,
 )
 
+# ---------------------------------------------------------------------------
+# Sample Payload Fixtures
+# ---------------------------------------------------------------------------
+
 
 def _sample_obst_dict() -> dict:
     return {
@@ -82,6 +86,11 @@ def _sample_obst_dict() -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# OBIN Encoding Tests
+# ---------------------------------------------------------------------------
+
+
 def test_pack_obin_encodes_6_byte_packet():
     packet = pack_obin(2, ButtonMask.RIGHT | ButtonMask.SOLDER)
     assert len(packet) == 6
@@ -101,6 +110,11 @@ def test_pack_obin_encodes_6_byte_packet():
 def test_pack_obin_rejects_invalid_inputs(player_id, mask):
     with pytest.raises(ProtocolError):
         pack_obin(player_id, mask)
+
+
+# ---------------------------------------------------------------------------
+# OBST Decoding Tests
+# ---------------------------------------------------------------------------
 
 
 def test_parse_obst_parses_typed_snapshot():
@@ -146,6 +160,38 @@ def test_parse_obst_parses_typed_snapshot():
                 ],
             }
         ).encode(),
+        json.dumps(
+            {
+                **_sample_obst_dict(),
+                "stations": [
+                    {
+                        "id": "table_1",
+                        "type": "table",
+                        "x": 0,
+                        "y": 0,
+                        "w": 10,
+                        "h": 10,
+                    }
+                ],
+            }
+        ).encode(),
+        json.dumps(
+            {
+                **_sample_obst_dict(),
+                "players": [
+                    {
+                        "id": 1,
+                        "x": 560.0,
+                        "y": 370.0,
+                        "stamina_ms": 2000,
+                        "stamina_max_ms": 2000,
+                        "dashing": False,
+                        "exhausted": False,
+                    }
+                ],
+            }
+        ).encode(),
+        json.dumps({**_sample_obst_dict(), "players_count": 2}).encode(),
     ],
 )
 def test_parse_obst_rejects_malformed_payloads(bad_payload):

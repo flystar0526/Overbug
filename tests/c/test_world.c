@@ -3,6 +3,10 @@
 #include "overbug/world.h"
 #include "test_runner.h"
 
+// ---------------------------------------------------------------------------
+// World Initialization Tests
+// ---------------------------------------------------------------------------
+
 static void test_world_initializes_16_glossary_stations(void) {
     struct ob_game game;
     ob_game_init(&game, 2);
@@ -35,6 +39,10 @@ static void test_world_initializes_16_glossary_stations(void) {
     OB_ASSERT_EQ_INT(3, welder_count);
     OB_ASSERT_EQ_INT(5, table_count);
 }
+
+// ---------------------------------------------------------------------------
+// Player Movement & Collision Tests
+// ---------------------------------------------------------------------------
 
 static void test_player_movement_clamps_to_floor_bounds(void) {
     struct ob_game game;
@@ -84,6 +92,10 @@ static void test_opposite_keys_produce_zero_movement(void) {
     OB_ASSERT_NEAR(start_x, game.players[0].x, 0.001f);
     OB_ASSERT_NEAR(start_y, game.players[0].y, 0.001f);
 }
+
+// ---------------------------------------------------------------------------
+// Test Suite Entrypoint
+// ---------------------------------------------------------------------------
 
 void ob_run_world_tests(void) {
     OB_RUN_TEST(test_world_initializes_16_glossary_stations);

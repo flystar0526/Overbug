@@ -2,6 +2,10 @@
 
 #include <string.h>
 
+// ---------------------------------------------------------------------------
+// Lifecycle
+// ---------------------------------------------------------------------------
+
 bool ob_mailbox_init(struct ob_mailbox *mb) {
     if (mb == NULL) {
         return false;
@@ -25,6 +29,22 @@ void ob_mailbox_destroy(struct ob_mailbox *mb) {
     pthread_cond_destroy(&mb->ready);
     pthread_mutex_destroy(&mb->lock);
 }
+
+void ob_mailbox_close(struct ob_mailbox *mb) {
+    if (mb == NULL) {
+        return;
+    }
+    if (pthread_mutex_lock(&mb->lock) != 0) {
+        return;
+    }
+    mb->closed = true;
+    pthread_cond_broadcast(&mb->ready);
+    pthread_mutex_unlock(&mb->lock);
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot transfer
+// ---------------------------------------------------------------------------
 
 bool ob_mailbox_publish(struct ob_mailbox *mb, const struct ob_game *game, uint64_t tick_id) {
     if (mb == NULL || game == NULL) {
@@ -67,16 +87,4 @@ bool ob_mailbox_take(struct ob_mailbox *mb, struct ob_game *out_game, uint64_t *
     mb->has_snapshot = false;
     pthread_mutex_unlock(&mb->lock);
     return true;
-}
-
-void ob_mailbox_close(struct ob_mailbox *mb) {
-    if (mb == NULL) {
-        return;
-    }
-    if (pthread_mutex_lock(&mb->lock) != 0) {
-        return;
-    }
-    mb->closed = true;
-    pthread_cond_broadcast(&mb->ready);
-    pthread_mutex_unlock(&mb->lock);
 }
