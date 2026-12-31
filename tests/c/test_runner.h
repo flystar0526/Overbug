@@ -64,5 +64,7 @@ extern int ob_test_count;
     } while (0)
 
 void ob_run_world_tests(void);
+void ob_run_serializer_tests(void);
+void ob_run_mailbox_tests(void);
 
 #endif /* OVERBUG_TEST_RUNNER_H */
