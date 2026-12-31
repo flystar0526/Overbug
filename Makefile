@@ -88,6 +88,7 @@ check-c:
 check-py:
 	$(UV_RUN) ruff check --config client/pyproject.toml client tests/python
 	$(UV_RUN) ruff format --config client/pyproject.toml --check client tests/python
+	$(UV_RUN) mypy --config-file client/pyproject.toml client/src tests/python
 
 install-hooks:
 	git config core.hooksPath .githooks
