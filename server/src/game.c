@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "overbug/order.h"
 #include "overbug/player.h"
 #include "overbug/world.h"
 
@@ -39,6 +40,7 @@ void ob_game_init(struct ob_game *game, int players_count) {
     }
 
     ob_world_init_stations(game);
+    ob_order_init_round(game);
 }
 
 void ob_game_step(struct ob_game *game, int step_ms) {
