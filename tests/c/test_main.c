@@ -1,0 +1,13 @@
+#include <stdio.h>
+
+#include "test_runner.h"
+
+int ob_test_failures = 0;
+int ob_test_count = 0;
+
+int main(void) {
+    printf("Running Overbug C unit tests...\n");
+    ob_run_world_tests();
+    printf("Result: %d tests, %d failures\n", ob_test_count, ob_test_failures);
+    return ob_test_failures == 0 ? 0 : 1;
+}
