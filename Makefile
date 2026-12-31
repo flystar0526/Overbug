@@ -53,7 +53,7 @@ test-py: $(SERVER_BIN)
 
 format:
 	@if [ -n "$(C_FORMAT_FILES)" ]; then $(CLANG_FORMAT) -i $(C_FORMAT_FILES); fi
-	$(UV) run --project client ruff format client tests/python
+	$(UV) run --project client ruff format --config client/pyproject.toml client tests/python
 
 check: check-c check-py
 
@@ -61,8 +61,8 @@ check-c:
 	@if [ -n "$(C_FORMAT_FILES)" ]; then $(CLANG_FORMAT) --dry-run --Werror $(C_FORMAT_FILES); fi
 
 check-py:
-	$(UV) run --project client ruff check client tests/python
-	$(UV) run --project client ruff format --check client tests/python
+	$(UV) run --project client ruff check --config client/pyproject.toml client tests/python
+	$(UV) run --project client ruff format --config client/pyproject.toml --check client tests/python
 
 clean:
 	rm -rf $(BUILD_DIR)

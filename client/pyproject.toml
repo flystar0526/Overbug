@@ -1,0 +1,34 @@
+[project]
+name = "overbug-client"
+version = "0.1.0"
+description = "Python display and keyboard controller clients for Overbug"
+requires-python = ">=3.10"
+dependencies = [
+    "pygame-ce>=2.5.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.9.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/overbug_client"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["overbug_client"]
+
+[tool.pytest.ini_options]
+testpaths = ["../tests/python"]
