@@ -15,6 +15,16 @@ static bool has_queued_action(const struct ob_input_state *in, int player_index)
     return false;
 }
 
+static void clear_player_actions(struct ob_input_state *in, int player_index) {
+    size_t kept = 0U;
+    for (size_t i = 0U; i < in->action_count; ++i) {
+        if (in->action_queue[i] != player_index) {
+            in->action_queue[kept++] = in->action_queue[i];
+        }
+    }
+    in->action_count = kept;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -24,8 +34,8 @@ void ob_input_init(struct ob_input_state *in) {
 }
 
 void ob_input_apply_packet(struct ob_input_state *in, int players_count, uint8_t player_id,
-                           uint8_t button_mask) {
-    if (player_id < 1U || player_id > (uint8_t)players_count ||
+                           uint8_t button_mask, uint64_t now_ms) {
+    if (in == NULL || player_id < 1U || player_id > (uint8_t)players_count ||
         player_id > (uint8_t)OB_MAX_PLAYERS) {
         return;
     }
@@ -42,6 +52,31 @@ void ob_input_apply_packet(struct ob_input_state *in, int players_count, uint8_t
 
     in->mask[idx] = next;
     in->fresh[idx] = true;
+    in->seen[idx] = true;
+    in->last_seen_ms[idx] = now_ms;
+}
+
+void ob_input_expire_stale(struct ob_input_state *in, int players_count, uint64_t now_ms,
+                           uint64_t timeout_ms) {
+    if (in == NULL || players_count <= 0) {
+        return;
+    }
+
+    int count = players_count < OB_MAX_PLAYERS ? players_count : OB_MAX_PLAYERS;
+    for (int i = 0; i < count; ++i) {
+        if (!in->seen[i]) {
+            continue;
+        }
+        if (now_ms <= in->last_seen_ms[i] || now_ms - in->last_seen_ms[i] <= timeout_ms) {
+            continue;
+        }
+
+        in->mask[i] = 0U;
+        in->fresh[i] = true;
+        in->seen[i] = false;
+        in->last_seen_ms[i] = 0ULL;
+        clear_player_actions(in, i);
+    }
 }
 
 void ob_input_sync_to_game(struct ob_input_state *in, struct ob_game *game) {

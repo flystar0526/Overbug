@@ -92,7 +92,7 @@ bool ob_udp_decode_obin(const uint8_t *buf, size_t len, int players_count, uint8
     return true;
 }
 
-bool ob_udp_drain_inputs(int fd, int players_count, struct ob_input_state *in) {
+bool ob_udp_drain_inputs(int fd, int players_count, struct ob_input_state *in, uint64_t now_ms) {
     for (;;) {
         uint8_t packet[8];
         ssize_t len = recv(fd, packet, sizeof(packet), 0);
@@ -109,7 +109,7 @@ bool ob_udp_drain_inputs(int fd, int players_count, struct ob_input_state *in) {
         if (!ob_udp_decode_obin(packet, (size_t)len, players_count, &player_id, &button_mask)) {
             continue;
         }
-        ob_input_apply_packet(in, players_count, player_id, button_mask);
+        ob_input_apply_packet(in, players_count, player_id, button_mask, now_ms);
     }
 }
 

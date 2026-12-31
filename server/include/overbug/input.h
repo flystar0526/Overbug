@@ -8,12 +8,16 @@
 #include "overbug/types.h"
 
 // ---------------------------------------------------------------------------
-// Types
+// Constants & Types
 // ---------------------------------------------------------------------------
+
+#define OB_INPUT_WATCHDOG_MS 500ULL
 
 struct ob_input_state {
     uint8_t mask[OB_MAX_PLAYERS];
     bool fresh[OB_MAX_PLAYERS];
+    bool seen[OB_MAX_PLAYERS];
+    uint64_t last_seen_ms[OB_MAX_PLAYERS];
     int action_queue[OB_MAX_PLAYERS];
     size_t action_count;
 };
@@ -24,9 +28,19 @@ struct ob_input_state {
 
 void ob_input_init(struct ob_input_state *in);
 
-/* Updates held button mask and enqueues one rising-edge ACTION per player in arrival order. */
+/*
+ * Updates held button mask, records monotonic arrival time in milliseconds,
+ * and enqueues one rising-edge ACTION per player in arrival order.
+ */
 void ob_input_apply_packet(struct ob_input_state *in, int players_count, uint8_t player_id,
-                           uint8_t button_mask);
+                           uint8_t button_mask, uint64_t now_ms);
+
+/*
+ * Clears held buttons and queued actions independently for each player whose
+ * last OBIN packet arrived strictly more than timeout_ms before now_ms.
+ */
+void ob_input_expire_stale(struct ob_input_state *in, int players_count, uint64_t now_ms,
+                           uint64_t timeout_ms);
 
 /* Copies updated held button masks into game->players[].input_mask. */
 void ob_input_sync_to_game(struct ob_input_state *in, struct ob_game *game);
