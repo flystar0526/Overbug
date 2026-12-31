@@ -84,6 +84,7 @@ void ob_run_world_tests(void);
 void ob_run_order_tests(void);
 void ob_run_station_tests(void);
 void ob_run_dash_tests(void);
+void ob_run_round_tests(void);
 void ob_run_input_tests(void);
 void ob_run_serializer_tests(void);
 void ob_run_mailbox_tests(void);

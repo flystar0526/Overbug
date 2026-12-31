@@ -86,6 +86,32 @@ static void test_serializer_reports_production_progress_held_items_and_orders(vo
     OB_ASSERT(strstr(buf, "\"orders\":[{\"id\":1,") != NULL);
 }
 
+static void test_serializer_reports_dash_stamina_and_round_status(void) {
+    struct ob_game game;
+    ob_game_init(&game, 2);
+
+    game.round_id = 2;
+    game.remaining_ms = 0;
+    game.game_over = true;
+    game.players[0].stamina_ms = 1250;
+    game.players[0].dashing = true;
+    game.players[0].exhausted = false;
+    game.players[1].stamina_ms = 0;
+    game.players[1].dashing = false;
+    game.players[1].exhausted = true;
+
+    char buf[OB_OBST_MAX_BYTES];
+    size_t len = 0;
+    OB_ASSERT(ob_serialize_obst(&game, 99U, buf, sizeof(buf), &len));
+
+    OB_ASSERT(strstr(buf, "\"round_id\":2,\"players_count\":2,\"remaining_ms\":0") != NULL);
+    OB_ASSERT(strstr(buf, "\"game_over\":true") != NULL);
+    OB_ASSERT(strstr(buf, "\"stamina_ms\":1250,\"stamina_max_ms\":2000,"
+                          "\"dashing\":true,\"exhausted\":false") != NULL);
+    OB_ASSERT(strstr(buf, "\"stamina_ms\":0,\"stamina_max_ms\":2000,"
+                          "\"dashing\":false,\"exhausted\":true") != NULL);
+}
+
 // ---------------------------------------------------------------------------
 // Test Suite Entrypoint
 // ---------------------------------------------------------------------------
@@ -94,4 +120,5 @@ void ob_run_serializer_tests(void) {
     OB_RUN_TEST(test_serializer_emits_self_describing_obst_with_tick_id);
     OB_RUN_TEST(test_serializer_fails_explicitly_on_small_buffer);
     OB_RUN_TEST(test_serializer_reports_production_progress_held_items_and_orders);
+    OB_RUN_TEST(test_serializer_reports_dash_stamina_and_round_status);
 }

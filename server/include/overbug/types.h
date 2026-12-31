@@ -153,6 +153,7 @@ struct ob_game {
     int recycled;
     int remaining_ms;
     bool game_over;
+    bool restart_armed[OB_MAX_PLAYERS];
     uint64_t rng_state;
 };
 

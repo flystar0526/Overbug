@@ -12,6 +12,7 @@ int main(void) {
     ob_run_order_tests();
     ob_run_station_tests();
     ob_run_dash_tests();
+    ob_run_round_tests();
     ob_run_input_tests();
     ob_run_serializer_tests();
     ob_run_mailbox_tests();
