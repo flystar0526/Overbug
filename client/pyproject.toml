@@ -7,6 +7,9 @@ dependencies = [
     "pygame-ce>=2.5.0",
 ]
 
+[project.scripts]
+overbug-controller = "overbug_client.controller.app:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
