@@ -23,6 +23,7 @@
 #define OB_PLAYER_RADIUS 18.0f
 #define OB_PLAYER_SPEED 185.0f
 #define OB_MOVE_STEP_SECONDS (1.0f / 60.0f)
+#define OB_INTERACT_DISTANCE 54.0f
 
 #define OB_STEP_MS 50
 #define OB_ROUND_MS 180000
@@ -150,6 +151,7 @@ struct ob_game {
     int recycled;
     int remaining_ms;
     bool game_over;
+    uint64_t rng_state;
 };
 
 // ---------------------------------------------------------------------------
@@ -161,5 +163,17 @@ const char *ob_board_state_name(enum ob_board_state state);
 const char *ob_station_type_name(enum ob_station_type type);
 
 struct ob_item ob_item_none(void);
+struct ob_item ob_item_material(enum ob_component component);
+struct ob_item ob_item_board(const struct ob_board *board);
+bool ob_item_is_empty(const struct ob_item *item);
+
+/* Constructs a fresh raw board with zero soldered components and no order lock. */
+struct ob_board ob_board_make_raw(int board_id);
+
+/* Returns true if the board has finished verification (passed or failed). */
+bool ob_board_is_finalized(enum ob_board_state state);
+
+/* Returns true if the board can still be soldered or sent to a verifier. */
+bool ob_board_is_modifiable(enum ob_board_state state);
 
 #endif /* OVERBUG_SERVER_TYPES_H */

@@ -2,7 +2,9 @@
 
 #include <string.h>
 
+#include "overbug/order.h"
 #include "overbug/player.h"
+#include "overbug/station.h"
 #include "overbug/world.h"
 
 // ---------------------------------------------------------------------------
@@ -39,10 +41,19 @@ void ob_game_init(struct ob_game *game, int players_count) {
     }
 
     ob_world_init_stations(game);
+    ob_order_init_round(game);
+}
+
+void ob_game_apply_action(struct ob_game *game, int player_index) {
+    if (player_index < 0 || player_index >= game->players_count) {
+        return;
+    }
+    ob_station_interact(game, &game->players[player_index]);
 }
 
 void ob_game_step(struct ob_game *game, int step_ms) {
     for (int i = 0; i < game->players_count; ++i) {
         ob_player_update(game, &game->players[i], step_ms);
     }
+    ob_station_update_all(game, step_ms);
 }

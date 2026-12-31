@@ -2,6 +2,23 @@
 
 #include <string.h>
 
+// ---------------------------------------------------------------------------
+// Internal Helpers
+// ---------------------------------------------------------------------------
+
+static bool has_queued_action(const struct ob_input_state *in, int player_index) {
+    for (size_t i = 0U; i < in->action_count; ++i) {
+        if (in->action_queue[i] == player_index) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
 void ob_input_init(struct ob_input_state *in) {
     memset(in, 0, sizeof(*in));
 }
@@ -14,7 +31,16 @@ void ob_input_apply_packet(struct ob_input_state *in, int players_count, uint8_t
     }
 
     int idx = (int)player_id - 1;
-    in->mask[idx] = button_mask & (uint8_t)OB_BTN_VALID_MASK;
+    uint8_t prev = in->mask[idx];
+    uint8_t next = button_mask & (uint8_t)OB_BTN_VALID_MASK;
+    uint8_t rising = (uint8_t)(next & (uint8_t)(~prev));
+
+    if ((rising & OB_BTN_ACTION) != 0U && !has_queued_action(in, idx) &&
+        in->action_count < OB_MAX_PLAYERS) {
+        in->action_queue[in->action_count++] = idx;
+    }
+
+    in->mask[idx] = next;
     in->fresh[idx] = true;
 }
 
@@ -26,4 +52,18 @@ void ob_input_sync_to_game(struct ob_input_state *in, struct ob_game *game) {
         game->players[i].input_mask = in->mask[i];
         in->fresh[i] = false;
     }
+}
+
+size_t ob_input_pop_tick_actions(struct ob_input_state *in, int *out_players, size_t max_players) {
+    if (in == NULL || out_players == NULL || max_players == 0U) {
+        return 0U;
+    }
+
+    size_t count = in->action_count < max_players ? in->action_count : max_players;
+    for (size_t i = 0U; i < count; ++i) {
+        out_players[i] = in->action_queue[i];
+    }
+
+    in->action_count = 0U;
+    return count;
 }

@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+#include "overbug/station.h"
 #include "overbug/world.h"
 
 // ---------------------------------------------------------------------------
@@ -38,18 +39,6 @@ static void writer_append(struct ob_json_writer *w, const char *fmt, ...) {
         return;
     }
     w->len += (size_t)written;
-}
-
-// ---------------------------------------------------------------------------
-// Station progress helpers
-// ---------------------------------------------------------------------------
-
-static float timer_progress(int remaining_ms, int total_ms) {
-    return ob_world_clampf(1.0f - (float)remaining_ms / (float)total_ms, 0.0f, 1.0f);
-}
-
-static bool board_is_inspectable(enum ob_board_state state) {
-    return state == OB_BOARD_RAW || state == OB_BOARD_SOLDERING || state == OB_BOARD_READY_TO_TEST;
 }
 
 // ---------------------------------------------------------------------------
@@ -96,11 +85,7 @@ static void write_station(struct ob_json_writer *w, const struct ob_station *sta
         writer_append(w, ",\"item\":");
         write_item(w, &station->state.table.item);
         break;
-    case OB_STATION_WELDER: {
-        bool active = station->state.welder.has_board && station->state.welder.has_pending_material;
-        float progress =
-            active ? timer_progress(station->state.welder.remaining_ms, OB_SOLDER_MS) : 0.0f;
-
+    case OB_STATION_WELDER:
         writer_append(w, ",\"board\":");
         if (station->state.welder.has_board) {
             write_board(w, &station->state.welder.board);
@@ -113,24 +98,17 @@ static void write_station(struct ob_json_writer *w, const struct ob_station *sta
         } else {
             writer_append(w, "null");
         }
-        writer_append(w, ",\"progress\":%.3f", progress);
+        writer_append(w, ",\"progress\":%.3f", ob_station_welder_progress(station));
         break;
-    }
-    case OB_STATION_VERIFIER: {
-        bool active = station->state.verifier.has_board &&
-                      board_is_inspectable(station->state.verifier.board.state);
-        float progress =
-            active ? timer_progress(station->state.verifier.remaining_ms, OB_INSPECTION_MS) : 0.0f;
-
+    case OB_STATION_VERIFIER:
         writer_append(w, ",\"item\":");
         if (station->state.verifier.has_board) {
             write_board(w, &station->state.verifier.board);
         } else {
             writer_append(w, "null");
         }
-        writer_append(w, ",\"progress\":%.3f", progress);
+        writer_append(w, ",\"progress\":%.3f", ob_station_verifier_progress(station));
         break;
-    }
     case OB_STATION_INTAKE:
     case OB_STATION_SHIPPING:
     case OB_STATION_TRASH:

@@ -99,64 +99,17 @@ bool ob_world_hits_any_station(const struct ob_game *game, float px, float py, f
     return false;
 }
 
-// ---------------------------------------------------------------------------
-// Type name and item helpers
-// ---------------------------------------------------------------------------
+struct ob_station *ob_world_nearest_station(struct ob_game *game, float px, float py,
+                                            float max_distance) {
+    struct ob_station *best = NULL;
+    float best_distance = max_distance;
 
-const char *ob_component_name(enum ob_component component) {
-    switch (component) {
-    case OB_COMP_RESISTOR:
-        return "resistor";
-    case OB_COMP_CAPACITOR:
-        return "capacitor";
-    case OB_COMP_INDUCTOR:
-        return "inductor";
-    default:
-        return "unknown";
+    for (int i = 0; i < game->station_count; ++i) {
+        float distance = ob_world_distance_to_rect(px, py, &game->stations[i].bounds);
+        if (distance < best_distance) {
+            best_distance = distance;
+            best = &game->stations[i];
+        }
     }
-}
-
-const char *ob_board_state_name(enum ob_board_state state) {
-    switch (state) {
-    case OB_BOARD_RAW:
-        return "raw";
-    case OB_BOARD_SOLDERING:
-        return "soldering";
-    case OB_BOARD_READY_TO_TEST:
-        return "ready_to_test";
-    case OB_BOARD_PASSED:
-        return "passed";
-    case OB_BOARD_FAILED:
-        return "failed";
-    default:
-        return "unknown";
-    }
-}
-
-const char *ob_station_type_name(enum ob_station_type type) {
-    switch (type) {
-    case OB_STATION_MATERIAL_BIN:
-        return "material_bin";
-    case OB_STATION_INTAKE:
-        return "intake";
-    case OB_STATION_TABLE:
-        return "table";
-    case OB_STATION_WELDER:
-        return "welder";
-    case OB_STATION_VERIFIER:
-        return "verifier";
-    case OB_STATION_SHIPPING:
-        return "shipping";
-    case OB_STATION_TRASH:
-        return "trash";
-    default:
-        return "unknown";
-    }
-}
-
-struct ob_item ob_item_none(void) {
-    struct ob_item item;
-    memset(&item, 0, sizeof(item));
-    item.kind = OB_ITEM_NONE;
-    return item;
+    return best;
 }

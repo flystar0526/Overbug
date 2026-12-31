@@ -271,6 +271,13 @@ static bool run_game_loop(struct ob_runtime *rt) {
                 continue;
             }
             ob_input_sync_to_game(&inputs, &game);
+
+            int actors[OB_MAX_PLAYERS];
+            size_t action_count = ob_input_pop_tick_actions(&inputs, actors, OB_MAX_PLAYERS);
+            for (size_t i = 0; i < action_count; ++i) {
+                ob_game_apply_action(&game, actors[i]);
+            }
+
             ob_game_step(&game, OB_STEP_MS);
             tick_id++;
             (void)ob_mailbox_publish(&rt->mailbox, &game, tick_id);
