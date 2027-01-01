@@ -33,6 +33,24 @@ void ob_input_init(struct ob_input_state *in) {
     memset(in, 0, sizeof(*in));
 }
 
+void ob_input_reset_round(struct ob_input_state *in) {
+    if (in == NULL) {
+        return;
+    }
+    memset(in->mask, 0, sizeof(in->mask));
+    memset(in->fresh, 0, sizeof(in->fresh));
+    memset(in->seen, 0, sizeof(in->seen));
+    memset(in->last_seen_ms, 0, sizeof(in->last_seen_ms));
+    in->action_count = 0U;
+}
+
+void ob_input_clear_actions(struct ob_input_state *in) {
+    if (in == NULL) {
+        return;
+    }
+    in->action_count = 0U;
+}
+
 void ob_input_apply_packet(struct ob_input_state *in, int players_count, uint8_t player_id,
                            uint8_t button_mask, uint64_t now_ms) {
     if (in == NULL || player_id < 1U || player_id > (uint8_t)players_count ||
@@ -41,7 +59,7 @@ void ob_input_apply_packet(struct ob_input_state *in, int players_count, uint8_t
     }
 
     int idx = (int)player_id - 1;
-    uint8_t prev = in->mask[idx];
+    uint8_t prev = in->last_mask[idx];
     uint8_t next = button_mask & (uint8_t)OB_BTN_VALID_MASK;
     uint8_t rising = (uint8_t)(next & (uint8_t)(~prev));
 
@@ -51,6 +69,7 @@ void ob_input_apply_packet(struct ob_input_state *in, int players_count, uint8_t
     }
 
     in->mask[idx] = next;
+    in->last_mask[idx] = next;
     in->fresh[idx] = true;
     in->seen[idx] = true;
     in->last_seen_ms[idx] = now_ms;
@@ -72,6 +91,7 @@ void ob_input_expire_stale(struct ob_input_state *in, int players_count, uint64_
         }
 
         in->mask[i] = 0U;
+        in->last_mask[i] = 0U;
         in->fresh[i] = true;
         in->seen[i] = false;
         in->last_seen_ms[i] = 0ULL;

@@ -26,7 +26,6 @@
 #define OB_NS_PER_MS 1000000ULL
 #define OB_NS_PER_SEC 1000000000ULL
 #define OB_STEP_NS ((uint64_t)OB_STEP_MS * OB_NS_PER_MS)
-#define OB_MAX_CATCHUP_TICKS 10ULL
 
 enum {
     OB_POLL_INPUT = 0,
@@ -283,20 +282,7 @@ static bool advance_ticks(struct ob_runtime *rt, struct ob_game *game,
     ob_input_expire_stale(inputs, rt->cfg->players, now_ns / OB_NS_PER_MS, OB_INPUT_WATCHDOG_MS);
 
     bool clamped = expirations > OB_MAX_CATCHUP_TICKS;
-    uint64_t steps = clamped ? OB_MAX_CATCHUP_TICKS : expirations;
-
-    for (uint64_t step = 0; step < steps; ++step) {
-        ob_input_sync_to_game(inputs, game);
-
-        int actors[OB_MAX_PLAYERS];
-        size_t action_count = ob_input_pop_tick_actions(inputs, actors, OB_MAX_PLAYERS);
-        for (size_t i = 0; i < action_count; ++i) {
-            ob_game_apply_action(game, actors[i]);
-        }
-
-        ob_game_step(game, OB_STEP_MS);
-        (*tick_id)++;
-    }
+    (void)ob_runtime_step_ticks(game, inputs, tick_id, expirations);
 
     if (clamped && !resync_step_timer(rt->timer_fd)) {
         return false;
@@ -358,9 +344,44 @@ static bool run_game_loop(struct ob_runtime *rt) {
     return true;
 }
 
+static void dispatch_tick_actions(struct ob_game *game, struct ob_input_state *inputs) {
+    if (game->game_over) {
+        ob_input_clear_actions(inputs);
+        return;
+    }
+
+    int actors[OB_MAX_PLAYERS];
+    size_t action_count = ob_input_pop_tick_actions(inputs, actors, OB_MAX_PLAYERS);
+    for (size_t i = 0; i < action_count; ++i) {
+        ob_game_apply_action(game, actors[i]);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
+
+uint64_t ob_runtime_step_ticks(struct ob_game *game, struct ob_input_state *inputs,
+                               uint64_t *tick_id, uint64_t expirations) {
+    uint64_t steps = expirations > OB_MAX_CATCHUP_TICKS ? OB_MAX_CATCHUP_TICKS : expirations;
+    uint64_t executed = 0;
+
+    for (uint64_t step = 0; step < steps; ++step) {
+        ob_input_sync_to_game(inputs, game);
+        dispatch_tick_actions(game, inputs);
+
+        bool restarted = ob_game_step(game, OB_STEP_MS);
+        (*tick_id)++;
+        executed++;
+
+        if (restarted) {
+            ob_input_reset_round(inputs);
+            break;
+        }
+    }
+
+    return executed;
+}
 
 int ob_runtime_run(const struct ob_config *cfg) {
     struct ob_runtime rt;

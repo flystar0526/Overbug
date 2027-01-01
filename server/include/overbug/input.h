@@ -15,6 +15,7 @@
 
 struct ob_input_state {
     uint8_t mask[OB_MAX_PLAYERS];
+    uint8_t last_mask[OB_MAX_PLAYERS];
     bool fresh[OB_MAX_PLAYERS];
     bool seen[OB_MAX_PLAYERS];
     uint64_t last_seen_ms[OB_MAX_PLAYERS];
@@ -27,6 +28,16 @@ struct ob_input_state {
 // ---------------------------------------------------------------------------
 
 void ob_input_init(struct ob_input_state *in);
+
+/*
+ * Resets active held masks, watchdog timestamps, and queued actions for a new
+ * Round while preserving last_mask so buttons still held across Round Restart
+ * do not synthesize a spurious rising-edge ACTION press.
+ */
+void ob_input_reset_round(struct ob_input_state *in);
+
+/* Discards all queued ACTION events without altering held button masks. */
+void ob_input_clear_actions(struct ob_input_state *in);
 
 /*
  * Updates held button mask, records monotonic arrival time in milliseconds,

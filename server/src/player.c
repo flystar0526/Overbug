@@ -2,7 +2,44 @@
 
 #include <math.h>
 
+#include "overbug/station.h"
 #include "overbug/world.h"
+
+// ---------------------------------------------------------------------------
+// Dash & Stamina helpers
+// ---------------------------------------------------------------------------
+
+static bool update_player_dash(struct ob_game *game, struct ob_player *player, int step_ms) {
+    float dx = 0.0f;
+    float dy = 0.0f;
+    ob_player_compute_direction(player->input_mask, &dx, &dy);
+
+    bool moving = (dx != 0.0f || dy != 0.0f);
+    bool want_dash = moving && ((player->input_mask & OB_BTN_SOLDER) != 0U) &&
+                     !ob_station_player_is_soldering(game, player);
+
+    if (want_dash && !player->exhausted && player->stamina_ms > 0) {
+        player->stamina_ms -= step_ms;
+        if (player->stamina_ms <= 0) {
+            player->stamina_ms = 0;
+            player->exhausted = true;
+            player->dashing = false;
+        } else {
+            player->dashing = true;
+        }
+        return true;
+    }
+
+    player->dashing = false;
+    player->stamina_ms += step_ms / 2;
+    if (player->stamina_ms > OB_STAMINA_MAX_MS) {
+        player->stamina_ms = OB_STAMINA_MAX_MS;
+    }
+    if (player->exhausted && player->stamina_ms >= OB_STAMINA_RECOVER_MS) {
+        player->exhausted = false;
+    }
+    return false;
+}
 
 // ---------------------------------------------------------------------------
 // Movement helpers
@@ -59,11 +96,17 @@ void ob_player_move_step(const struct ob_game *game, struct ob_player *player, f
 // ---------------------------------------------------------------------------
 
 void ob_player_update(struct ob_game *game, struct ob_player *player, int step_ms) {
+    if (step_ms <= 0) {
+        return;
+    }
+
+    bool dashed = update_player_dash(game, player, step_ms);
+    float speed = dashed ? OB_PLAYER_SPEED * OB_DASH_SPEED_MULT : OB_PLAYER_SPEED;
     float dt = (float)step_ms / 1000.0f;
 
     while (dt > 0.0f) {
         float step = dt < OB_MOVE_STEP_SECONDS ? dt : OB_MOVE_STEP_SECONDS;
-        ob_player_move_step(game, player, step, OB_PLAYER_SPEED);
+        ob_player_move_step(game, player, step, speed);
         dt -= step;
     }
 }

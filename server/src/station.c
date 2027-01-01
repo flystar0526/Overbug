@@ -261,6 +261,15 @@ bool ob_station_welder_is_active(const struct ob_station *station) {
     return station->state.welder.has_board && station->state.welder.has_pending_material;
 }
 
+bool ob_station_player_is_soldering(struct ob_game *game, const struct ob_player *player) {
+    if ((player->input_mask & OB_BTN_SOLDER) == 0U) {
+        return false;
+    }
+    const struct ob_station *station =
+        ob_world_nearest_station(game, player->x, player->y, OB_INTERACT_DISTANCE);
+    return station != NULL && ob_station_welder_is_active(station);
+}
+
 float ob_station_welder_progress(const struct ob_station *station) {
     if (!ob_station_welder_is_active(station)) {
         return 0.0f;

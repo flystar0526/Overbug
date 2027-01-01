@@ -31,6 +31,8 @@
 #define OB_INSPECTION_MS 4000
 
 #define OB_STAMINA_MAX_MS 2000
+#define OB_STAMINA_RECOVER_MS 600
+#define OB_DASH_SPEED_MULT 1.8f
 
 // ---------------------------------------------------------------------------
 // Domain enumerations
@@ -151,6 +153,7 @@ struct ob_game {
     int recycled;
     int remaining_ms;
     bool game_over;
+    bool restart_armed[OB_MAX_PLAYERS];
     uint64_t rng_state;
 };
 
