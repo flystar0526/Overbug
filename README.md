@@ -7,6 +7,7 @@
 **A cooperative multiplayer PCB assembly game for up to 4 players — playable with keyboards or a Raspberry Pi 2x3 GPIO hardware keypad.**
 
 [![CI](https://github.com/flystar0526/Overbug/actions/workflows/ci.yml/badge.svg)](https://github.com/flystar0526/Overbug/actions/workflows/ci.yml)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
 ![C11](https://img.shields.io/badge/C-C11-00599C?logo=c&logoColor=white)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![uv](https://img.shields.io/badge/uv-managed-DE5FE9?logo=uv&logoColor=white)
@@ -187,3 +188,9 @@ Mix hardware and keyboard players freely by assigning the remaining player IDs o
 - [GLOSSARY.md](GLOSSARY.md) — Canonical domain terminology
 - [CODING_STANDARDS.md](CODING_STANDARDS.md) — C and Python style, control-flow, and PR conventions
 - [docs/adr/](docs/adr/) — Architectural decision records
+
+---
+
+## License
+
+Licensed under the [MIT + No Capture License (MITNC-1.1)](LICENSE), except the Linux kernel module in [`driver/`](driver/) which remains under `GPL-2.0` (`MODULE_LICENSE("GPL")`).
