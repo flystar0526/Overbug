@@ -1,3 +1,6 @@
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pygame
@@ -308,3 +311,21 @@ def test_dispatch_pygame_event_routes_input_focus_and_exit_events():
         b"OBIN\x01\x28",  # focus gained (D + Left Shift)
         b"OBIN\x01\x20",  # D released
     ]
+
+
+def test_cli_help_lists_supported_flags():
+    script_bin = Path(sys.executable).parent / "overbug-controller"
+    cmd = (
+        [str(script_bin), "--help"]
+        if script_bin.exists()
+        else [
+            sys.executable,
+            "-m",
+            "overbug_client.controller.app",
+            "--help",
+        ]
+    )
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5.0, check=False)
+    assert proc.returncode == 0
+    assert "--server" in proc.stdout
+    assert "--players" in proc.stdout

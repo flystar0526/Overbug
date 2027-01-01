@@ -18,6 +18,7 @@ from overbug_client.display.app import (
     run_display,
 )
 from overbug_client.display.hud import format_remaining_time, stamina_bar_color
+from overbug_client.display.primitives import draw_component
 from overbug_client.display.renderer import DisplayRenderer
 from overbug_client.display.theme import (
     DEFAULT_WELDER_ICON_SIZE,
@@ -198,6 +199,81 @@ def _surface_has_color_in_rect(
             if surface.get_at((x, y))[:3] == target:
                 return True
     return False
+
+
+def _count_ink_regions(
+    surface: pygame.Surface,
+    bg: tuple[int, int, int],
+) -> tuple[int, list[tuple[int, int]]]:
+    """Counts 8-connected non-background pixel regions to detect broken strokes."""
+    w, h = surface.get_size()
+    inked = {(x, y) for y in range(h) for x in range(w) if surface.get_at((x, y))[:3] != bg}
+    visited: set[tuple[int, int]] = set()
+    regions = 0
+    for start in inked:
+        if start in visited:
+            continue
+        regions += 1
+        stack = [start]
+        visited.add(start)
+        while stack:
+            cx, cy = stack.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nxt = (cx + dx, cy + dy)
+                    if nxt in inked and nxt not in visited:
+                        visited.add(nxt)
+                        stack.append(nxt)
+    return regions, list(inked)
+
+
+# ---------------------------------------------------------------------------
+# Component Vector Primitive Tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("component", "expected_regions"),
+    [
+        ("resistor", 1),
+        ("capacitor", 2),
+        ("inductor", 1),
+    ],
+)
+@pytest.mark.parametrize("scale", [0.58, 0.75, 1.0])
+def test_draw_component_is_connected_and_horizontally_centered(
+    headless_pygame,
+    component,
+    expected_regions,
+    scale,
+):
+    pg, _ = headless_pygame
+    bg = PALETTE["white"]
+    canvas = pg.Surface((64, 48))
+    canvas.fill(bg)
+
+    draw_component(pg, canvas, component, 32, 24, scale)
+
+    regions, inked = _count_ink_regions(canvas, bg)
+    assert regions == expected_regions
+    assert inked
+
+    xs = [x for x, _ in inked]
+    assert abs((min(xs) + max(xs)) / 2 - 32.0) <= 1.0
+
+
+def test_draw_component_ignores_non_positive_scale(headless_pygame):
+    pg, _ = headless_pygame
+    bg = PALETTE["white"]
+    canvas = pg.Surface((64, 48))
+    canvas.fill(bg)
+
+    draw_component(pg, canvas, "resistor", 32, 24, 0.0)
+    draw_component(pg, canvas, "inductor", 32, 24, -1.0)
+
+    regions, inked = _count_ink_regions(canvas, bg)
+    assert regions == 0
+    assert not inked
 
 
 # ---------------------------------------------------------------------------

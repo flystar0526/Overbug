@@ -1,133 +1,19 @@
 import os
 import signal
-import socket
 import subprocess
 import time
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
+from server_harness import SERVER_BIN, running_server
 
-from overbug_client.protocol import ButtonMask, GameSnapshot, pack_obin, parse_obst
+from overbug_client.protocol import ButtonMask
 
 # ---------------------------------------------------------------------------
 # Test Configuration
 # ---------------------------------------------------------------------------
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SERVER_BIN = Path(os.environ.get("OVERBUG_SERVER_BIN", REPO_ROOT / "build" / "overbug-server"))
-TEST_HOST = os.environ.get("OVERBUG_TEST_HOST", "127.0.0.1")
-
 SEND_INTERVAL_S = 0.02
 MAX_CATCHUP_TICKS = 10
-
-
-# ---------------------------------------------------------------------------
-# UDP & Process Harness
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class _ServerHandle:
-    proc: subprocess.Popen[bytes]
-    input_sock: socket.socket
-    input_addr: tuple[str, int]
-    display_sock: socket.socket
-
-    def send_obin(self, player_id: int, buttons: ButtonMask) -> None:
-        self.input_sock.sendto(pack_obin(player_id, buttons), self.input_addr)
-
-
-def _reserve_udp_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind((TEST_HOST, 0))
-        return sock.getsockname()[1]
-
-
-def _try_recv_snapshot(sock: socket.socket, timeout: float = 2.0) -> GameSnapshot | None:
-    if timeout <= 0:
-        return None
-    sock.settimeout(timeout)
-    with suppress(TimeoutError):
-        data, _ = sock.recvfrom(65535)
-        return parse_obst(data)
-    return None
-
-
-def _recv_next_snapshot(sock: socket.socket, timeout: float = 2.0) -> GameSnapshot:
-    snap = _try_recv_snapshot(sock, timeout=timeout)
-    if snap is None:
-        raise AssertionError(f"Did not receive OBST packet within {timeout:.2f}s")
-    return snap
-
-
-def _drain_snapshots(sock: socket.socket) -> GameSnapshot | None:
-    latest: GameSnapshot | None = None
-    with ExitStack() as stack:
-        sock.setblocking(False)
-        stack.callback(sock.setblocking, True)
-        with suppress(BlockingIOError):
-            while True:
-                data, _ = sock.recvfrom(65535)
-                snap = parse_obst(data)
-                if latest is None or snap.tick_id >= latest.tick_id:
-                    latest = snap
-    return latest
-
-
-def _stop_server(proc: subprocess.Popen[bytes]) -> None:
-    if proc.poll() is not None:
-        return
-    with suppress(ProcessLookupError):
-        os.kill(proc.pid, signal.SIGCONT)
-        proc.send_signal(signal.SIGTERM)
-    try:
-        proc.wait(timeout=3.0)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait(timeout=2.0)
-
-
-@contextmanager
-def _running_server(
-    players: int = 2,
-    extra_args: list[str] | None = None,
-) -> Iterator[_ServerHandle]:
-    if not SERVER_BIN.exists():
-        pytest.fail(f"Server binary not found at {SERVER_BIN}; run `make build` first")
-
-    with ExitStack() as stack:
-        display_sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
-        display_sock.bind((TEST_HOST, 0))
-        display_port = display_sock.getsockname()[1]
-
-        input_port = _reserve_udp_port()
-        while input_port == display_port:
-            input_port = _reserve_udp_port()
-
-        cmd = [
-            str(SERVER_BIN),
-            "--players",
-            str(players),
-            "--input-port",
-            str(input_port),
-            "--display-host",
-            TEST_HOST,
-            "--display-port",
-            str(display_port),
-        ]
-        if extra_args:
-            cmd.extend(extra_args)
-
-        proc = stack.enter_context(
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        )
-        stack.callback(_stop_server, proc)
-
-        input_sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
-        yield _ServerHandle(proc, input_sock, (TEST_HOST, input_port), display_sock)
 
 
 # ---------------------------------------------------------------------------
@@ -136,10 +22,10 @@ def _running_server(
 
 
 def test_watchdog_halts_player_after_obin_stops():
-    with _running_server(players=2) as srv:
-        initial = _recv_next_snapshot(srv.display_sock, timeout=2.0)
+    with running_server(players=2) as srv:
+        initial = srv.recv_next_snapshot(timeout=2.0)
         start_x = initial.players[0].x
-        _drain_snapshots(srv.display_sock)
+        srv.drain_snapshots()
 
         # Stream RIGHT for 250 ms, then abruptly stop sending OBIN.
         hold_end = time.monotonic() + 0.25
@@ -148,7 +34,7 @@ def test_watchdog_halts_player_after_obin_stops():
             time.sleep(SEND_INTERVAL_S)
 
         t_stop = time.monotonic()
-        last_snap = _drain_snapshots(srv.display_sock) or _recv_next_snapshot(srv.display_sock)
+        last_snap = srv.drain_snapshots() or srv.recv_next_snapshot()
         prev_x = last_snap.players[0].x
         last_move_delay = 0.0
         x_at_650ms: float | None = None
@@ -159,7 +45,7 @@ def test_watchdog_halts_player_after_obin_stops():
             remaining = observe_end - time.monotonic()
             if remaining <= 0:
                 break
-            snap = _try_recv_snapshot(srv.display_sock, timeout=min(0.10, remaining))
+            snap = srv.try_recv_snapshot(timeout=min(0.10, remaining))
             if snap is None:
                 continue
 
@@ -186,14 +72,14 @@ def test_watchdog_halts_player_after_obin_stops():
 
 
 def test_bounded_catchup_caps_sigstop_jump_and_resyncs_cadence():
-    with _running_server(players=1) as srv:
-        last_snap = _recv_next_snapshot(srv.display_sock, timeout=2.0)
+    with running_server(players=1) as srv:
+        last_snap = srv.recv_next_snapshot(timeout=2.0)
         for _ in range(2):
-            last_snap = _recv_next_snapshot(srv.display_sock, timeout=1.0)
+            last_snap = srv.recv_next_snapshot(timeout=1.0)
 
         os.kill(srv.proc.pid, signal.SIGSTOP)
         time.sleep(0.10)
-        drained = _drain_snapshots(srv.display_sock)
+        drained = srv.drain_snapshots()
         if drained is not None:
             last_snap = drained
         tick_before = last_snap.tick_id
@@ -202,7 +88,7 @@ def test_bounded_catchup_caps_sigstop_jump_and_resyncs_cadence():
         time.sleep(0.95)
         os.kill(srv.proc.pid, signal.SIGCONT)
 
-        post_snaps = [_recv_next_snapshot(srv.display_sock, timeout=1.0) for _ in range(6)]
+        post_snaps = [srv.recv_next_snapshot(timeout=1.0) for _ in range(6)]
         post_ticks = [snap.tick_id for snap in post_snaps]
 
         # Account for a rare pre-SIGSTOP snapshot flushed by the tx thread on SIGCONT.
@@ -226,8 +112,8 @@ def test_bounded_catchup_caps_sigstop_jump_and_resyncs_cadence():
 
 
 def test_sigterm_exits_cleanly_with_status_zero():
-    with _running_server(players=2, extra_args=["--cpus", "0"]) as srv:
-        snap = _recv_next_snapshot(srv.display_sock, timeout=2.0)
+    with running_server(players=2, extra_args=["--cpus", "0"]) as srv:
+        snap = srv.recv_next_snapshot(timeout=2.0)
         assert snap.tick_id >= 1
 
         srv.proc.send_signal(signal.SIGTERM)

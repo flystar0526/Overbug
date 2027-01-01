@@ -1,13 +1,9 @@
-import os
-import signal
-import socket
-import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import ExitStack, suppress
-from pathlib import Path
+from contextlib import ExitStack
 
 import pytest
+from server_harness import ServerHandle, running_server
 
 from overbug_client.protocol import (
     BoardItem,
@@ -15,17 +11,11 @@ from overbug_client.protocol import (
     GameSnapshot,
     MaterialItem,
     StationState,
-    pack_obin,
-    parse_obst,
 )
 
 # ---------------------------------------------------------------------------
 # Test Configuration
 # ---------------------------------------------------------------------------
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SERVER_BIN = Path(os.environ.get("OVERBUG_SERVER_BIN", REPO_ROOT / "build" / "overbug-server"))
-TEST_HOST = os.environ.get("OVERBUG_TEST_HOST", "127.0.0.1")
 
 OPEN_MIN_X = 206.0
 OPEN_MAX_X = 1068.0
@@ -33,44 +23,8 @@ COMP_NAMES = ("resistor", "capacitor", "inductor")
 
 
 # ---------------------------------------------------------------------------
-# UDP Harness & Navigation Helpers
+# Navigation Helpers
 # ---------------------------------------------------------------------------
-
-
-def _reserve_udp_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind((TEST_HOST, 0))
-        return sock.getsockname()[1]
-
-
-def _recv_latest_snapshot(
-    sock: socket.socket,
-    timeout: float = 2.0,
-    min_tick: int = 0,
-) -> GameSnapshot:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        remaining = max(0.01, deadline - time.monotonic())
-        sock.settimeout(remaining)
-        try:
-            data, _ = sock.recvfrom(65535)
-        except TimeoutError:
-            break
-        snap = parse_obst(data)
-        if snap.tick_id < min_tick:
-            continue
-        latest = snap
-        with ExitStack() as stack:
-            sock.setblocking(False)
-            stack.callback(sock.setblocking, True)
-            with suppress(BlockingIOError):
-                while True:
-                    newer, _ = sock.recvfrom(65535)
-                    parsed = parse_obst(newer)
-                    if parsed.tick_id >= latest.tick_id:
-                        latest = parsed
-        return latest
-    raise AssertionError(f"Did not receive OBST with tick_id >= {min_tick} within {timeout}s")
 
 
 def _station_by_id(snap: GameSnapshot, station_id: str) -> StationState:
@@ -93,23 +47,15 @@ def _approach_point(station: StationState) -> tuple[float, float]:
 class _ProductionClient:
     """Drives a live overbug-server over UDP OBIN/OBST for integration testing."""
 
-    def __init__(
-        self,
-        input_sock: socket.socket,
-        input_addr: tuple[str, int],
-        display_sock: socket.socket,
-    ) -> None:
-        self.input_sock = input_sock
-        self.input_addr = input_addr
-        self.display_sock = display_sock
-        self.snap = _recv_latest_snapshot(display_sock, min_tick=1)
+    def __init__(self, srv: ServerHandle) -> None:
+        self._srv = srv
+        self.snap = srv.recv_latest_snapshot(min_tick=1)
 
     def send(self, player_id: int, buttons: ButtonMask) -> None:
-        self.input_sock.sendto(pack_obin(player_id, buttons), self.input_addr)
+        self._srv.send_obin(player_id, buttons)
 
     def wait_ticks(self, ticks: int = 1, timeout: float = 2.0) -> GameSnapshot:
-        self.snap = _recv_latest_snapshot(
-            self.display_sock,
+        self.snap = self._srv.recv_latest_snapshot(
             timeout=timeout,
             min_tick=self.snap.tick_id + ticks,
         )
@@ -203,50 +149,10 @@ class _ProductionClient:
 # ---------------------------------------------------------------------------
 
 
-def _stop_server(proc: subprocess.Popen[bytes]) -> None:
-    if proc.poll() is not None:
-        return
-    with suppress(ProcessLookupError):
-        proc.send_signal(signal.SIGTERM)
-    try:
-        proc.wait(timeout=3.0)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait(timeout=2.0)
-
-
 @pytest.fixture
 def live_client() -> Iterator[_ProductionClient]:
-    if not SERVER_BIN.exists():
-        pytest.fail(f"Server binary not found at {SERVER_BIN}; run `make build` first")
-
-    input_port = _reserve_udp_port()
-    with ExitStack() as stack:
-        display_sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
-        display_sock.bind((TEST_HOST, 0))
-        display_port = display_sock.getsockname()[1]
-
-        proc = stack.enter_context(
-            subprocess.Popen(
-                [
-                    str(SERVER_BIN),
-                    "--players",
-                    "2",
-                    "--input-port",
-                    str(input_port),
-                    "--display-host",
-                    TEST_HOST,
-                    "--display-port",
-                    str(display_port),
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        )
-        stack.callback(_stop_server, proc)
-
-        input_sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
-        yield _ProductionClient(input_sock, (TEST_HOST, input_port), display_sock)
+    with running_server(players=2) as srv:
+        yield _ProductionClient(srv)
 
 
 # ---------------------------------------------------------------------------
