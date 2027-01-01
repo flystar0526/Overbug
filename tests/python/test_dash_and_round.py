@@ -1,23 +1,13 @@
-import os
-import socket
-import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass
-from pathlib import Path
 
-import pytest
+from server_harness import ServerHandle, running_server
 
-from overbug_client.protocol import ButtonMask, GameSnapshot, PlayerState, pack_obin, parse_obst
+from overbug_client.protocol import ButtonMask, GameSnapshot, PlayerState
 
 # ---------------------------------------------------------------------------
 # Test Configuration
 # ---------------------------------------------------------------------------
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SERVER_BIN = Path(os.environ.get("OVERBUG_SERVER_BIN", REPO_ROOT / "build" / "overbug-server"))
-TEST_HOST = os.environ.get("OVERBUG_TEST_HOST", "127.0.0.1")
 
 SEND_INTERVAL_S = 0.02
 STEP_MS = 50
@@ -28,46 +18,12 @@ DASH_CLEARANCE_MAX_X = 950.0
 
 
 # ---------------------------------------------------------------------------
-# UDP & Process Harness
+# Snapshot Streaming Helpers
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class _ServerHandle:
-    proc: subprocess.Popen[bytes]
-    input_sock: socket.socket
-    input_addr: tuple[str, int]
-    display_sock: socket.socket
-
-    def send_obin(self, player_id: int, buttons: ButtonMask) -> None:
-        self.input_sock.sendto(pack_obin(player_id, buttons), self.input_addr)
-
-
-def _reserve_udp_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind((TEST_HOST, 0))
-        return sock.getsockname()[1]
-
-
-def _recv_snapshot(sock: socket.socket, timeout: float = 2.0) -> GameSnapshot | None:
-    if timeout <= 0:
-        return None
-    sock.settimeout(timeout)
-    with suppress(TimeoutError):
-        data, _ = sock.recvfrom(65535)
-        return parse_obst(data)
-    return None
-
-
-def _wait_ready(srv: _ServerHandle, timeout: float = 2.0) -> GameSnapshot:
-    snap = _recv_snapshot(srv.display_sock, timeout=timeout)
-    if snap is None:
-        raise AssertionError(f"Did not receive OBST packet within {timeout:.2f}s")
-    return snap
-
-
 def _stream_snapshots(
-    srv: _ServerHandle,
+    srv: ServerHandle,
     buttons: ButtonMask,
     duration_s: float,
 ) -> Iterator[GameSnapshot]:
@@ -81,7 +37,7 @@ def _stream_snapshots(
             srv.send_obin(1, buttons)
             next_send = now + SEND_INTERVAL_S
 
-        snap = _recv_snapshot(srv.display_sock, timeout=0.015)
+        snap = srv.try_recv_snapshot(timeout=0.015)
         if snap is not None:
             yield snap
 
@@ -109,58 +65,12 @@ def _sample_eastward_dx(
     return dx if dx > 0.0 else None
 
 
-def _stop_server(proc: subprocess.Popen[bytes]) -> None:
-    if proc.poll() is not None:
-        return
-    with suppress(ProcessLookupError):
-        proc.terminate()
-    try:
-        proc.wait(timeout=3.0)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait(timeout=2.0)
-
-
-@contextmanager
-def _running_server(players: int = 1) -> Iterator[_ServerHandle]:
-    if not SERVER_BIN.exists():
-        pytest.fail(f"Server binary not found at {SERVER_BIN}; run `make build` first")
-
-    with ExitStack() as stack:
-        display_sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
-        display_sock.bind((TEST_HOST, 0))
-        display_port = display_sock.getsockname()[1]
-
-        input_port = _reserve_udp_port()
-        while input_port == display_port:
-            input_port = _reserve_udp_port()
-
-        cmd = [
-            str(SERVER_BIN),
-            "--players",
-            str(players),
-            "--input-port",
-            str(input_port),
-            "--display-host",
-            TEST_HOST,
-            "--display-port",
-            str(display_port),
-        ]
-        proc = stack.enter_context(
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        )
-        stack.callback(_stop_server, proc)
-
-        input_sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
-        yield _ServerHandle(proc, input_sock, (TEST_HOST, input_port), display_sock)
-
-
 # ---------------------------------------------------------------------------
 # Dash & Stamina Live UDP Integration Tests
 # ---------------------------------------------------------------------------
 
 
-def _assert_opposite_keys_no_dash(srv: _ServerHandle) -> None:
+def _assert_opposite_keys_no_dash(srv: ServerHandle) -> None:
     opposite_mask = ButtonMask.LEFT | ButtonMask.RIGHT | ButtonMask.SOLDER
     saw_snap = False
     for snap in _stream_snapshots(srv, opposite_mask, 0.25):
@@ -172,7 +82,7 @@ def _assert_opposite_keys_no_dash(srv: _ServerHandle) -> None:
     assert saw_snap, "Expected OBST snapshots while holding opposite keys"
 
 
-def _collect_walk_dx(srv: _ServerHandle) -> list[float]:
+def _collect_walk_dx(srv: ServerHandle) -> list[float]:
     samples: list[float] = []
     prev_snap: GameSnapshot | None = None
     for snap in _stream_snapshots(srv, ButtonMask.RIGHT, 0.35):
@@ -183,7 +93,7 @@ def _collect_walk_dx(srv: _ServerHandle) -> list[float]:
     return samples
 
 
-def _dash_to_exhaustion(srv: _ServerHandle, dash_mask: ButtonMask) -> list[float]:
+def _dash_to_exhaustion(srv: ServerHandle, dash_mask: ButtonMask) -> list[float]:
     samples: list[float] = []
     saw_dashing = False
     exhausted_player: PlayerState | None = None
@@ -209,7 +119,7 @@ def _dash_to_exhaustion(srv: _ServerHandle, dash_mask: ButtonMask) -> list[float
     return samples
 
 
-def _assert_exhausted_recovery(srv: _ServerHandle, dash_mask: ButtonMask) -> None:
+def _assert_exhausted_recovery(srv: ServerHandle, dash_mask: ButtonMask) -> None:
     last_stamina = 0
     saw_hold_snap = False
     for snap in _stream_snapshots(srv, dash_mask, 0.40):
@@ -246,8 +156,8 @@ def _assert_exhausted_recovery(srv: _ServerHandle, dash_mask: ButtonMask) -> Non
 
 
 def test_live_dash_speed_exhaustion_and_hysteresis_recovery():
-    with _running_server(players=1) as srv:
-        initial = _wait_ready(srv)
+    with running_server(players=1) as srv:
+        initial = srv.recv_next_snapshot()
         player0 = initial.players[0]
         assert player0.stamina_max_ms == STAMINA_MAX_MS
         assert player0.stamina_ms == STAMINA_MAX_MS
@@ -278,8 +188,8 @@ def test_live_dash_speed_exhaustion_and_hysteresis_recovery():
 
 
 def test_live_obst_reports_round_metadata_and_decreasing_remaining_ms():
-    with _running_server(players=2) as srv:
-        first = _wait_ready(srv)
+    with running_server(players=2) as srv:
+        first = srv.recv_next_snapshot()
         assert first.round_id == 1
         assert not first.game_over
         assert 0 < first.remaining_ms <= ROUND_MS
@@ -293,7 +203,7 @@ def test_live_obst_reports_round_metadata_and_decreasing_remaining_ms():
         later = first
         deadline = time.monotonic() + 2.0
         while later.tick_id - first.tick_id < 5 and time.monotonic() < deadline:
-            snap = _recv_snapshot(srv.display_sock, timeout=0.5)
+            snap = srv.try_recv_snapshot(timeout=0.5)
             if snap is not None:
                 later = snap
 
