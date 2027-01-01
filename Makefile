@@ -7,7 +7,7 @@ UV_RUN := $(UV) run $(UV_RUN_FLAGS) --project client
 ASAN_OPTIONS ?= detect_leaks=1
 UBSAN_OPTIONS ?= print_stacktrace=1:halt_on_error=1
 
-BUILD_DIR := build
+BUILD_DIR ?= build
 SERVER_BIN := $(BUILD_DIR)/overbug-server
 READER_BIN := $(BUILD_DIR)/overbug-reader
 TEST_C_BIN := $(BUILD_DIR)/test_c
@@ -16,6 +16,7 @@ TEST_C_SAN_BIN := $(BUILD_DIR)/test_c_san
 COMMON_CFLAGS := -std=c11 -Wall -Wextra -Werror -O2 -MMD -MP -D_GNU_SOURCE -Iinclude
 CFLAGS := $(COMMON_CFLAGS) -Iserver/include
 READER_CFLAGS := $(COMMON_CFLAGS) -Ireader/include
+READER_LDFLAGS ?=
 TEST_CFLAGS := $(CFLAGS) -Ireader/include
 SAN_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer -g
 LDFLAGS := -lpthread -lm
@@ -40,8 +41,8 @@ DEPS := $(SERVER_LIB_OBJS:.o=.d) $(SERVER_MAIN_OBJ:.o=.d) \
 	$(TEST_C_OBJS:.o=.d) $(SAN_SERVER_OBJS:.o=.d) \
 	$(SAN_READER_DEVICE_OBJ:.o=.d) $(SAN_TEST_OBJS:.o=.d)
 
-C_FORMAT_FILES := $(wildcard include/overbug/*.h server/include/overbug/*.h server/src/*.c \
-	tests/c/*.h tests/c/*.c reader/include/*.h reader/src/*.c driver/*.c)
+C_FORMAT_FILES := $(filter-out %.mod.c,$(wildcard include/overbug/*.h server/include/overbug/*.h server/src/*.c \
+	tests/c/*.h tests/c/*.c reader/include/*.h reader/src/*.c driver/*.c))
 
 KDIR ?=
 KDIR_ABS := $(if $(KDIR),$(abspath $(KDIR)))
@@ -58,7 +59,7 @@ $(SERVER_BIN): $(SERVER_LIB_OBJS) $(SERVER_MAIN_OBJ)
 
 $(READER_BIN): $(READER_LIB_OBJS) $(READER_MAIN_OBJ)
 	@mkdir -p $(@D)
-	$(CC) $(READER_CFLAGS) -o $@ $^
+	$(CC) $(READER_CFLAGS) -o $@ $^ $(READER_LDFLAGS)
 
 $(TEST_C_BIN): $(SERVER_LIB_OBJS) $(READER_DEVICE_OBJ) $(TEST_C_OBJS)
 	@mkdir -p $(@D)
@@ -100,8 +101,8 @@ test-c: $(TEST_C_BIN)
 test-san: $(TEST_C_SAN_BIN)
 	ASAN_OPTIONS="$(ASAN_OPTIONS)" UBSAN_OPTIONS="$(UBSAN_OPTIONS)" ./$(TEST_C_SAN_BIN)
 
-test-py: $(SERVER_BIN)
-	OVERBUG_SERVER_BIN=$(CURDIR)/$(SERVER_BIN) $(UV_RUN) pytest tests/python
+test-py: $(SERVER_BIN) $(READER_BIN)
+	OVERBUG_SERVER_BIN=$(CURDIR)/$(SERVER_BIN) OVERBUG_READER_BIN=$(CURDIR)/$(READER_BIN) $(UV_RUN) pytest tests/python
 
 format:
 	@if [ -n "$(C_FORMAT_FILES)" ]; then $(CLANG_FORMAT) -i $(C_FORMAT_FILES); fi

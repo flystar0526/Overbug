@@ -19,6 +19,7 @@ Thumbs.db
 
 # C / kernel build outputs
 build/
+build-*/
 *.o
 *.d
 *.ko
@@ -26,6 +27,7 @@ build/
 *.mod.c
 *.order
 *.symvers
+.*.cmd
 .tmp_versions/
 
 # Python / uv
