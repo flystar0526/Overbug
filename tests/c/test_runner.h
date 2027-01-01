@@ -79,6 +79,7 @@ extern int ob_test_count;
 // Test Suite Entrypoints
 // ---------------------------------------------------------------------------
 
+void ob_run_config_tests(void);
 void ob_run_world_tests(void);
 void ob_run_order_tests(void);
 void ob_run_station_tests(void);

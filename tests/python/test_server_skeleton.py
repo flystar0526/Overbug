@@ -155,9 +155,14 @@ def test_server_clamps_floor_bounds_and_station_collision(live_server):
     # Player 3 spawns at (500, 370) with a clear corridor up to the top floor wall (y=96).
     welder_2 = next(st for st in initial.stations if st.id == "welder_2")
 
-    input_sock.sendto(pack_obin(1, ButtonMask.DOWN), input_addr)
-    input_sock.sendto(pack_obin(3, ButtonMask.UP), input_addr)
-    blocked = _recv_latest_snapshot(display_sock, min_tick=initial.tick_id + 32, timeout=3.5)
+    target_tick = initial.tick_id + 32
+    blocked = initial
+    while blocked.tick_id < target_tick:
+        input_sock.sendto(pack_obin(1, ButtonMask.DOWN), input_addr)
+        input_sock.sendto(pack_obin(3, ButtonMask.UP), input_addr)
+        blocked = _recv_latest_snapshot(
+            display_sock, min_tick=min(target_tick, blocked.tick_id + 4), timeout=2.0
+        )
 
     assert blocked.players[0].y > initial.players[0].y + 120.0
     assert blocked.players[0].y <= welder_2.y - 18.0 + 0.2

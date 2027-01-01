@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -25,6 +26,7 @@
 #define OB_NS_PER_MS 1000000ULL
 #define OB_NS_PER_SEC 1000000000ULL
 #define OB_STEP_NS ((uint64_t)OB_STEP_MS * OB_NS_PER_MS)
+#define OB_MAX_CATCHUP_TICKS 10ULL
 
 enum {
     OB_POLL_INPUT = 0,
@@ -108,6 +110,18 @@ static int open_step_timer(uint64_t first_ns) {
     return fd;
 }
 
+static bool resync_step_timer(int timer_fd) {
+    struct itimerspec spec = {
+        .it_value = ns_to_timespec(OB_STEP_NS),
+        .it_interval = ns_to_timespec(OB_STEP_NS),
+    };
+    if (timerfd_settime(timer_fd, 0, &spec, NULL) < 0) {
+        perror("timerfd_settime");
+        return false;
+    }
+    return true;
+}
+
 static bool drain_timer(int timer_fd, uint64_t *out_expirations) {
     uint64_t count = 0;
     for (;;) {
@@ -151,6 +165,28 @@ static void *tx_worker(void *arg) {
 }
 
 // ---------------------------------------------------------------------------
+// Thread Affinity
+// ---------------------------------------------------------------------------
+
+static bool pin_thread(pthread_t thread, int cpu, const char *role) {
+    if (cpu < 0 || cpu >= CPU_SETSIZE) {
+        fprintf(stderr, "Invalid CPU %d for %s thread\n", cpu, role);
+        return false;
+    }
+
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+
+    int rc = pthread_setaffinity_np(thread, sizeof(set), &set);
+    if (rc != 0) {
+        fprintf(stderr, "Failed to pin %s thread to CPU %d: %s\n", role, cpu, strerror(rc));
+        return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Runtime Lifecycle
 // ---------------------------------------------------------------------------
 
@@ -190,12 +226,21 @@ static bool runtime_init(struct ob_runtime *rt, const struct ob_config *cfg) {
     }
     rt->mailbox_ready = true;
 
+    if (cfg->pin_cpus && !pin_thread(pthread_self(), cfg->game_cpu, "game")) {
+        return false;
+    }
+
     int rc = pthread_create(&rt->tx_thread, NULL, tx_worker, rt);
     if (rc != 0) {
         fprintf(stderr, "pthread_create: %s\n", strerror(rc));
         return false;
     }
     rt->tx_started = true;
+
+    (void)pthread_setname_np(rt->tx_thread, "tx");
+    if (cfg->pin_cpus && !pin_thread(rt->tx_thread, cfg->tx_cpu, "tx")) {
+        return false;
+    }
     return true;
 }
 
@@ -229,6 +274,36 @@ static void runtime_cleanup(struct ob_runtime *rt) {
 // Main Loop
 // ---------------------------------------------------------------------------
 
+static bool advance_ticks(struct ob_runtime *rt, struct ob_game *game,
+                          struct ob_input_state *inputs, uint64_t *tick_id, uint64_t expirations) {
+    uint64_t now_ns = 0;
+    if (!read_monotonic_ns(&now_ns)) {
+        return false;
+    }
+    ob_input_expire_stale(inputs, rt->cfg->players, now_ns / OB_NS_PER_MS, OB_INPUT_WATCHDOG_MS);
+
+    bool clamped = expirations > OB_MAX_CATCHUP_TICKS;
+    uint64_t steps = clamped ? OB_MAX_CATCHUP_TICKS : expirations;
+
+    for (uint64_t step = 0; step < steps; ++step) {
+        ob_input_sync_to_game(inputs, game);
+
+        int actors[OB_MAX_PLAYERS];
+        size_t action_count = ob_input_pop_tick_actions(inputs, actors, OB_MAX_PLAYERS);
+        for (size_t i = 0; i < action_count; ++i) {
+            ob_game_apply_action(game, actors[i]);
+        }
+
+        ob_game_step(game, OB_STEP_MS);
+        (*tick_id)++;
+    }
+
+    if (clamped && !resync_step_timer(rt->timer_fd)) {
+        return false;
+    }
+    return ob_mailbox_publish(&rt->mailbox, game, *tick_id);
+}
+
 static bool run_game_loop(struct ob_runtime *rt) {
     struct ob_game game;
     struct ob_input_state inputs;
@@ -258,7 +333,12 @@ static bool run_game_loop(struct ob_runtime *rt) {
         }
 
         if ((fds[OB_POLL_INPUT].revents & POLLIN) != 0) {
-            if (!ob_udp_drain_inputs(rt->input_fd, rt->cfg->players, &inputs)) {
+            uint64_t now_ns = 0;
+            if (!read_monotonic_ns(&now_ns)) {
+                return false;
+            }
+            if (!ob_udp_drain_inputs(rt->input_fd, rt->cfg->players, &inputs,
+                                     now_ns / OB_NS_PER_MS)) {
                 return false;
             }
         }
@@ -270,17 +350,9 @@ static bool run_game_loop(struct ob_runtime *rt) {
             if (expirations == 0) {
                 continue;
             }
-            ob_input_sync_to_game(&inputs, &game);
-
-            int actors[OB_MAX_PLAYERS];
-            size_t action_count = ob_input_pop_tick_actions(&inputs, actors, OB_MAX_PLAYERS);
-            for (size_t i = 0; i < action_count; ++i) {
-                ob_game_apply_action(&game, actors[i]);
+            if (!advance_ticks(rt, &game, &inputs, &tick_id, expirations)) {
+                return false;
             }
-
-            ob_game_step(&game, OB_STEP_MS);
-            tick_id++;
-            (void)ob_mailbox_publish(&rt->mailbox, &game, tick_id);
         }
     }
     return true;
