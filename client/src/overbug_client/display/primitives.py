@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from overbug_client.display.theme import (
@@ -72,8 +74,121 @@ def draw_progress_bar(
 
 
 # ---------------------------------------------------------------------------
-# Components, Boards, & Carryable Items
+# Component Vector Sprites
 # ---------------------------------------------------------------------------
+
+_COMPONENT_SUPERSAMPLE = 4
+_COMPONENT_CACHE_LIMIT = 64
+_INDUCTOR_COIL_STEPS = 20
+
+Point = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class _Stroke:
+    points: tuple[Point, ...]
+    radius: float
+
+
+def _build_inductor_strokes() -> tuple[_Stroke, ...]:
+    baseline_y = 4.2
+    coil_rx = 4.5
+    coil_ry = 8.5
+    points: list[Point] = [(-19.0, baseline_y), (-13.5, baseline_y)]
+    for coil_cx in (-9.0, 0.0, 9.0):
+        for step in range(1, _INDUCTOR_COIL_STEPS + 1):
+            theta = math.pi * (1.0 - step / _INDUCTOR_COIL_STEPS)
+            points.append(
+                (
+                    coil_cx + coil_rx * math.cos(theta),
+                    baseline_y - coil_ry * math.sin(theta),
+                )
+            )
+    points.append((19.0, baseline_y))
+    return (_Stroke(tuple(points), radius=1.6),)
+
+
+_COMPONENT_STROKES: dict[str, tuple[_Stroke, ...]] = {
+    "resistor": (
+        _Stroke(
+            points=(
+                (-19.0, 0.0),
+                (-13.0, 0.0),
+                (-9.75, -8.5),
+                (-3.25, 8.5),
+                (3.25, -8.5),
+                (9.75, 8.5),
+                (13.0, 0.0),
+                (19.0, 0.0),
+            ),
+            radius=1.65,
+        ),
+    ),
+    "capacitor": (
+        _Stroke(((-17.5, 0.0), (-5.0, 0.0)), radius=1.5),
+        _Stroke(((5.0, 0.0), (17.5, 0.0)), radius=1.5),
+        _Stroke(((-5.0, -13.0), (-5.0, 13.0)), radius=2.0),
+        _Stroke(((5.0, -13.0), (5.0, 13.0)), radius=2.0),
+    ),
+    "inductor": _build_inductor_strokes(),
+}
+
+
+def _draw_round_polyline(
+    pygame_mod: Any,
+    surface: Any,
+    color: Color,
+    points: list[Point],
+    radius: float,
+) -> None:
+    """Draws a uniform-width polyline with geometric round caps and round joins."""
+    r = max(1.0, radius)
+    r_int = round(r)
+    for x, y in points:
+        pygame_mod.draw.circle(surface, color, (round(x), round(y)), r_int)
+
+    for (x0, y0), (x1, y1) in zip(points, points[1:], strict=False):
+        dx = x1 - x0
+        dy = y1 - y0
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            continue
+        nx = -dy / length * r
+        ny = dx / length * r
+        quad = [
+            (x0 + nx, y0 + ny),
+            (x1 + nx, y1 + ny),
+            (x1 - nx, y1 - ny),
+            (x0 - nx, y0 - ny),
+        ]
+        pygame_mod.draw.polygon(surface, color, quad)
+
+
+@lru_cache(maxsize=_COMPONENT_CACHE_LIMIT)
+def _render_component_sprite(
+    pygame_mod: Any,
+    component: str,
+    scale_milli: int,
+    color: Color,
+) -> Any:
+    """Renders and caches a supersampled, anti-aliased Component icon surface."""
+    scale = scale_milli / 1000.0
+    ss = _COMPONENT_SUPERSAMPLE
+    half_w = max(8, math.ceil(22 * scale))
+    half_h = max(8, math.ceil(18 * scale))
+    width, height = half_w * 2, half_h * 2
+
+    hi_res = pygame_mod.Surface((width * ss, height * ss), pygame_mod.SRCALPHA)
+    ox = half_w * ss
+    oy = half_h * ss
+    unit = scale * ss
+
+    for stroke in _COMPONENT_STROKES[component]:
+        scaled_points = [(ox + px * unit, oy + py * unit) for px, py in stroke.points]
+        stroke_radius = max(1.05, stroke.radius * scale) * ss
+        _draw_round_polyline(pygame_mod, hi_res, color, scaled_points, stroke_radius)
+
+    return pygame_mod.transform.smoothscale(hi_res, (width, height))
 
 
 def draw_component(
@@ -85,62 +200,18 @@ def draw_component(
     scale: float = 1.0,
 ) -> None:
     """Draws a vector electronic Component schematic symbol."""
+    scale_milli = round(scale * 1000)
+    if scale_milli <= 0 or component not in _COMPONENT_STROKES:
+        return
+
     color = COMPONENT_COLORS.get(component, PALETTE["muted"])
-    cx = int(x)
-    cy = int(y)
+    sprite = _render_component_sprite(pygame_mod, component, scale_milli, color)
+    surface.blit(sprite, sprite.get_rect(center=(int(x), int(y))))
 
-    if component == "resistor":
-        points = [
-            (cx - int(18 * scale), cy),
-            (cx - int(10 * scale), cy - int(8 * scale)),
-            (cx - int(2 * scale), cy + int(8 * scale)),
-            (cx + int(6 * scale), cy - int(8 * scale)),
-            (cx + int(14 * scale), cy + int(8 * scale)),
-            (cx + int(20 * scale), cy),
-        ]
-        pygame_mod.draw.lines(surface, color, False, points, max(2, int(4 * scale)))
-        return
 
-    if component == "capacitor":
-        lead_w = max(2, int(3 * scale))
-        plate_w = max(2, int(4 * scale))
-        pygame_mod.draw.line(
-            surface, color, (cx - int(17 * scale), cy), (cx - int(5 * scale), cy), lead_w
-        )
-        pygame_mod.draw.line(
-            surface, color, (cx + int(5 * scale), cy), (cx + int(17 * scale), cy), lead_w
-        )
-        pygame_mod.draw.line(
-            surface,
-            color,
-            (cx - int(5 * scale), cy - int(14 * scale)),
-            (cx - int(5 * scale), cy + int(14 * scale)),
-            plate_w,
-        )
-        pygame_mod.draw.line(
-            surface,
-            color,
-            (cx + int(5 * scale), cy - int(14 * scale)),
-            (cx + int(5 * scale), cy + int(14 * scale)),
-            plate_w,
-        )
-        return
-
-    coil_w = max(2, int(3 * scale))
-    pygame_mod.draw.line(
-        surface, color, (cx - int(22 * scale), cy), (cx - int(13 * scale), cy), coil_w
-    )
-    for offset in (-9, 0, 9):
-        arc_rect = pygame_mod.Rect(
-            cx + int((offset - 5) * scale),
-            cy - int(10 * scale),
-            int(11 * scale),
-            int(20 * scale),
-        )
-        pygame_mod.draw.arc(surface, color, arc_rect, math.pi, 0.0, coil_w)
-    pygame_mod.draw.line(
-        surface, color, (cx + int(18 * scale), cy), (cx + int(24 * scale), cy), coil_w
-    )
+# ---------------------------------------------------------------------------
+# Boards & Carryable Items
+# ---------------------------------------------------------------------------
 
 
 def draw_board(
@@ -319,7 +390,7 @@ def draw_station(
     if station.type == "material_bin":
         component = station.component or "resistor"
         tag = COMPONENT_TAGS.get(component, component[:1].upper())
-        draw_component(pygame_mod, surface, component, rect.centerx, rect.centery + 4)
+        draw_component(pygame_mod, surface, component, rect.centerx, rect.centery)
         draw_badge(pygame_mod, surface, fonts, tag, rect.centerx, rect.bottom + 12)
         return
 
