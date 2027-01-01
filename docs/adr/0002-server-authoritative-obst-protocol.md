@@ -4,11 +4,11 @@ Every `OBST` JSON packet includes the world dimensions and all stations' static 
 
 ## Considered Options
 
-- **Keep static layout duplicated in C and Python (Lab 5)**: Smallest packets, but any map change or station rename must be hand-synced across two languages.
+- **Keep static layout duplicated in C and Python (legacy prototype)**: Smallest packets, but any map change or station rename must be hand-synced across two languages.
 - **Shared world spec file with build-time codegen**: Avoids extra packet bytes, but adds a code generation step to the build pipeline and still couples client builds to a specific map version.
 - **Server-authoritative `OBST` + fixed 6-byte `OBIN`**: Zero client map hardcoding and a clean unidirectional data flow, while keeping the Raspberry Pi `reader` allocation-free and minimal.
 
 ## Consequences
 
-- Display clients from earlier course labs that rely on hardcoded station tables and `"verification_computer"` naming are not wire-compatible.
+- Legacy display clients that rely on hardcoded station tables and `"verification_computer"` naming are not wire-compatible.
 - Adding or relocating stations on the server automatically takes effect on the display without client code changes.

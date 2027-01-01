@@ -5,7 +5,7 @@ The game server uses two threads—a `game` thread (running `poll()` over UDP `O
 ## Considered Options
 
 - **Single-threaded loop**: Simpler, but JSON serialization and UDP transmission stall the simulation loop on the same core.
-- **Three-thread pipeline (`rx` → `game` → `tx`)**: Adds an `input_mailbox` lock and consumes an extra CPU core even though `rx` measured only ~0.06% CPU usage in Lab 3 benchmarks, increasing key-press latency slightly under contention.
+- **Three-thread pipeline (`rx` → `game` → `tx`)**: Adds an `input_mailbox` lock and consumes an extra CPU core even though `rx` measured only ~0.06% CPU usage in benchmarks, increasing key-press latency slightly under contention.
 - **Two-thread pipeline (`game` → `tx`)**: Keeps input draining inline at the start of the `game` loop (zero input lock contention) while overlapping simulation and `OBST` serialization/sending across two cores.
 
 ## Consequences
